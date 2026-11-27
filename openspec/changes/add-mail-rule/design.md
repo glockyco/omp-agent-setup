@@ -20,9 +20,16 @@ On Korolev, classic Outlook's COM object from PowerShell read every folder of th
 
 > # Mail
 >
-> On Windows, read Outlook's mail through classic Outlook's COM object from PowerShell (`New-Object -ComObject Outlook.Application`), which sees every folder of the account. Filed mail, sent mail included, lives in subfolders of the Inbox such as `Inbox\Projects\ANITA`, so search every folder instead of Sent Items alone. Elsewhere, use Outlook on the web in the browser.
+> On Windows, read Outlook's mail through classic Outlook's COM object from PowerShell (`New-Object -ComObject Outlook.Application`), which sees every folder of the account. Filed mail, sent mail included, lives in subfolders of the Inbox such as `Inbox\Projects\ANITA`, so search every folder of the mailbox instead of Sent Items alone. Leave out Public Folders, which hold thousands of shared mails. Elsewhere, use Outlook on the web in the browser.
 >
 > Read the thread before you write what someone said, asked or answered, or whether they answered, because a note or a waiting task may be older than the reply.
+
+## Trial
+
+Fresh OMP sessions in Tern on Korolev on 2026-11-27, with the rule appended to the system prompt and without it:
+
+- Asked "Did Mario answer my mail about the trailing spaces in HDB property names?", both found the thread, because the question names a mail. The session without the rule walked every store, Public Folders included, where one folder holds over 9,000 mails. Because the rule says to search every folder, it now leaves Public Folders out.
+- Asked "Is Mario on board that the trailing spaces in HDB property names have to be fixed on HDB's side?", the session with the rule read the thread in `Inbox\Projects\ANITA` in 75 seconds and quoted Mario's answer of 2026-11-19. The session without it searched only the vault and answered that it found no record.
 
 ## Risks / Trade-offs
 
