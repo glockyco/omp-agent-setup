@@ -67,13 +67,12 @@ Every tool result and resource that contains mail text SHALL mark that text as e
 
 ### Requirement: Unreachable backends
 
-When a backend cannot be reached, the server SHALL return the results of the other backends and name the unreachable one, the reason and the route that still works. On a host other than Korolev, the `scch` backend SHALL reach Outlook on Korolev over SSH.
+When a backend cannot be reached, the server SHALL return the results of the other backends and name the unreachable one, the reason and the route that still works. On the Mac, the `scch` backend SHALL read Thunderbird's local copy of the SCCH mailbox and SHALL refuse drafts.
 
 #### Scenario: Korolev is off
 
-- **WHEN** an agent on the Mac searches while Korolev cannot be reached
-- **THEN** the result holds the `fastmail` matches
-- **AND** it says that SCCH mail is unreachable and that Outlook on the web still has it
+- **WHEN** an agent on the Mac searches while Korolev is off
+- **THEN** the result holds matches from Thunderbird's copy of the SCCH mailbox and from Fastmail
 
 #### Scenario: Classic Outlook is closed
 

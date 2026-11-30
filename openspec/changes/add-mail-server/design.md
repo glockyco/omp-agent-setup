@@ -34,16 +34,19 @@ COM starts classic Outlook in the background when it isn't running, so a closed 
 
 Alternative: the COM calls from Python through `pywin32`. That is a dependency, and PowerShell is on every Windows host.
 
-### SCCH backend on the Mac over SSH
+### SCCH backend on the Mac: Thunderbird's local copy
 
-On a host that is not Windows, the `scch` backend runs `ssh <host> powershell -NoProfile -File <script>` with the same JSON request. The host comes from the configuration. The script path on Korolev is the installed plugin's script, found through `omp plugin list --json` on Korolev once and cached. A connection failure or a timeout of 20 seconds makes the backend unreachable.
+On the Mac, the `scch` backend reads the copy that Thunderbird keeps of the SCCH mailbox, so it doesn't depend on Korolev. COM over SSH is not possible: Windows refuses Outlook's COM object from an SSH logon (`E_ACCESSDENIED`), because Outlook runs in the desktop session. Graph needs admin approval.
+
+A spike on Korolev on 2026-11-30 showed that SCCH lets Thunderbird's own registration sign in over IMAP with OAuth without admin approval, that Exchange Online offers every folder over IMAP, including Archive, Drafts, Deleted Items and Inbox's subfolders, and that Thunderbird keeps each folder as an mbox file under `ImapMail/outlook.office365.com/`. Thunderbird syncs subscribed folders only, so the account is created with its setup wizard, which subscribes every folder, and every folder is kept offline.
+
+The backend finds the profile in `profiles.ini`, reads the mbox files with the standard library's `mailbox` module, and names the time of the newest mail so agents can see how current the copy is. Drafts stay on Korolev, because the IMAP token belongs to Thunderbird.
 
 ### Configuration
 
 `~/.config/omp-mail/config.json`, optional, with:
 - `fastmailTokenFile`, default `~/.config/credentials/fastmail-token`, the `fastmail` package's default
 - `serviceAddresses`, glob patterns of the addresses that count as service mail, such as the sign-up account and `*.*[0-9]@fastmail.*` for Masked Email
-- `scchSshHost`, for hosts other than Windows
 
 A missing token file makes the `fastmail` backend unreachable, with the path in the message. Without `serviceAddresses`, no Fastmail mail counts as service mail and the result says that the filter is off.
 

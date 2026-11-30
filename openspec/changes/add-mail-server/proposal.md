@@ -8,7 +8,7 @@ Agents keep having to be told that they can read mail, and when they do, they sc
 
 - Add a local MCP server `mail`, shipped in the plugin and declared in the plugin's `.mcp.json`, with the tools `search`, `read`, `thread` and `draft`, and mail threads as resources.
 - Two backends:
-  - `scch`: classic Outlook on Korolev through COM, for the SCCH mailbox. On another host, the server reaches it over SSH.
+  - `scch`: classic Outlook on Korolev through COM, for the SCCH mailbox. On the Mac, Thunderbird's local copy of the mailbox, because Windows refuses COM from an SSH logon.
   - `fastmail`: Fastmail over JMAP with the existing read-only token, for private mail. This includes the Gmail accounts Fastmail fetches and the imported AAU staff mailbox.
 - The server never sends mail. `draft` saves a draft in Outlook for review. It marks every mail text as external content.
 - Search leaves out service mail by default: Fastmail mail to a configured service address pattern, such as the sign-up account or Masked Email.
@@ -30,5 +30,5 @@ None. The mail rule's pointer to the server is a requirement of `mail-access`.
 
 - New files under `plugin/`: the server, the Outlook script and `.mcp.json`. The server needs Python 3, which the research helper already requires.
 - Korolev needs the Fastmail token at `~/.config/credentials/fastmail-token`, which `nix-config` delivers only on the Mac today.
-- The Mac needs SSH to Korolev for SCCH mail.
+- The Mac needs Thunderbird with the SCCH account, every folder kept offline.
 - Hosts keep the previous behavior until they upgrade.
