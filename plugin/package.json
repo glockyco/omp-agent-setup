@@ -5,6 +5,10 @@
   "type": "module",
   "description": "Personal behavior for Oh My Pi, delivered through the OMP plugin manager.",
   "omp": {
-    "extensions": ["./extensions/personal-commit.ts", "./extensions/vault.ts"]
+    "extensions": [
+      "./extensions/notes-vault-edit-gate.ts",
+      "./extensions/personal-commit.ts",
+      "./extensions/vault.ts"
+    ]
   }
 }

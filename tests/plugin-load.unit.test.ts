@@ -9,6 +9,7 @@ describe("packaged plugin", () => {
 	test("declares required extensions and no agent or model payload", async () => {
 		const manifest = await Bun.file(join(pluginRoot, "package.json")).json();
 		expect(manifest.name).toBe("@glockyco/personal-omp-plugin");
+		expect(manifest.omp.extensions).toContain("./extensions/notes-vault-edit-gate.ts");
 		expect(manifest.omp.extensions).toContain("./extensions/personal-commit.ts");
 		expect(manifest.omp.extensions).toContain("./extensions/vault.ts");
 		expect(manifest.bin).toBeUndefined();

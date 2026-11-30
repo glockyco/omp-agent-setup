@@ -157,6 +157,7 @@ declare module "@oh-my-pi/pi-coding-agent" {
 		hasUI: boolean;
 		ui: ExtensionUIContext;
 		sessionManager: ReadonlySessionManager;
+		agent?: { id: string };
 	}
 
 	// `void` is intentional here: it expresses "caller ignores the return value"
@@ -224,6 +225,10 @@ declare module "@oh-my-pi/pi-coding-agent" {
 			handler: ExtensionHandler<BeforeAgentStartEvent, BeforeAgentStartEventResult>,
 		): void;
 		on(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;
+		on(
+			event: "session_switch" | "session_branch" | "session_clear" | "session_compact",
+			handler: ExtensionHandler<{ type: string }>,
+		): void;
 		on(event: "tool_result", handler: ExtensionHandler<ToolResultEvent, ToolResultEventResult>): void;
 		on(event: "tool_call", handler: ExtensionHandler<ToolCallEvent, ToolCallEventResult>): void;
 		on(event: "context", handler: ExtensionHandler<ContextEvent, ContextEventResult>): void;
