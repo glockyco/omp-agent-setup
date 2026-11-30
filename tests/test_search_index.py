@@ -311,6 +311,25 @@ class SharedPacingTests(unittest.TestCase):
         ordered = [kind for kind, _ in sorted(events, key=lambda e: e[1])]
         self.assertEqual(ordered, ["start", "end", "start", "end"])
 
+    def test_heavy_contention_on_the_pacing_lock_never_fails_a_search(self):
+        # On Windows a lock file another process is still deleting refuses creation with an access error.
+        program = (
+            "import importlib.util, sys; from pathlib import Path; sys.dont_write_bytecode = True\n"
+            "spec = importlib.util.spec_from_file_location('s', sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+            "pacer = m.Pacer(Path(sys.argv[2]), sleep=lambda seconds: None)\n"
+            "for _ in range(300): pacer.wait_turn('crossref')\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "pace"
+            state.mkdir()
+            processes = [
+                subprocess.Popen([sys.executable, "-c", program, str(SCRIPT), str(state)], stderr=subprocess.PIPE, text=True)
+                for _ in range(6)
+            ]
+            for process in processes:
+                _, error = process.communicate(timeout=60)
+                self.assertEqual(process.returncode, 0, error)
+
 
 if __name__ == "__main__":
     unittest.main()
