@@ -442,15 +442,29 @@ class Profile:
         manifest["version"] = version
         manifest_path.write_text(json.dumps(manifest, indent="\t") + "\n")
 
+    def manager(self, *args):
+        """Run a plugin-manager command, retrying the Windows rename refusals of freshly copied caches."""
+        for attempt in range(4):
+            result = self.omp(*args, check=False)
+            output = result.stdout + result.stderr
+            # OMP renames a just-copied staging directory into place without retrying, and Windows
+            # refuses that rename with EPERM while another process, such as a scanner, holds a new file.
+            if result.returncode == 0 or os.name != "nt" or "EPERM" not in output or attempt == 3:
+                break
+            time.sleep(2)
+        if result.returncode != 0:
+            raise AssertionError(f"omp {' '.join(args)} failed: {output}")
+        return result
+
     def install(self):
         if self.installed():
             raise AssertionError("disposable profile must have an empty plugin list before installation")
-        self.omp("plugin", "marketplace", "add", str(self.release))
-        self.omp("plugin", "install", "--scope", "user", PLUGIN_ID)
+        self.manager("plugin", "marketplace", "add", str(self.release))
+        self.manager("plugin", "install", "--scope", "user", PLUGIN_ID)
 
     def upgrade(self):
-        self.omp("plugin", "marketplace", "update", "glockyco")
-        self.omp("plugin", "upgrade", "--scope", "user", PLUGIN_ID)
+        self.manager("plugin", "marketplace", "update", "glockyco")
+        self.manager("plugin", "upgrade", "--scope", "user", PLUGIN_ID)
 
     def installed(self):
         listing = json.loads(self.omp("plugin", "list", "--json").stdout)
@@ -804,6 +818,7 @@ class InstalledRelease(unittest.TestCase):
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=600,
         )
         self.assertEqual(bun.returncode, 0, bun.stdout + bun.stderr)
         python = subprocess.run(
@@ -813,6 +828,7 @@ class InstalledRelease(unittest.TestCase):
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=600,
         )
         self.assertEqual(python.returncode, 0, python.stdout + python.stderr)
 
