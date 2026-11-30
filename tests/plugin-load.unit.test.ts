@@ -59,6 +59,7 @@ describe("packaged plugin", () => {
 			"persona-trials",
 			"research-evidence",
 			"research-paper-writing",
+			"tern",
 			"weekly-review",
 		]);
 		for (const relative of [

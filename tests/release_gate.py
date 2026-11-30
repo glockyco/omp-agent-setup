@@ -47,6 +47,7 @@ SKILLS = [
     "persona-trials",
     "research-evidence",
     "research-paper-writing",
+    "tern",
     "weekly-review",
 ]
 OPENSPEC_REFERENCES = {
