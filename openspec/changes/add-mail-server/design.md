@@ -1,0 +1,72 @@
+# Design
+
+## Context
+
+- **Plugin MCP servers:** OMP loads MCP servers from a marketplace plugin's root `.mcp.json` and expands `${CLAUDE_PLUGIN_ROOT}` there. This plugin's root is `plugin/`. OMP lists rarely used tools as bash commands with one-line summaries, so four tools cost about as much as a plugin tool.
+- **SCCH mail:** classic Outlook runs on Korolev with the SCCH mailbox as its only account, in cached mode. `Items.Restrict` with a DASL filter on subject and body searched all 61 folders in under 3 seconds. Filed mail, sent mail included, lives in subfolders of the Inbox. Workbench's Outlook calendar reader (`obsidian-workbench/src/calendar/outlook.ts`) already reads COM through a fixed PowerShell script and writes UTF-8.
+- **Private mail:** `nix-config`'s `fastmail` package is a read-only JMAP client. Its token may only read Email, and it lives at `~/.config/credentials/fastmail-token`, delivered by chezmoi on the Mac only. Fastmail fetches the Gmail and AON accounts and the AAU staff mailbox, and holds the imported AAU mail under its Migrated folder.
+- **Approval:** Graph needs admin approval at SCCH and AAU. IMAP to Exchange Online is disabled for basic authentication.
+
+## Goals / Non-Goals
+
+**Goals:** see proposal and spec.
+
+**Non-Goals:**
+- Sending mail, moving or deleting mail, flags and read state.
+- The AAU student mailbox, which has no route without admin approval.
+- Attachment contents. `read` names attachments only.
+
+## Decisions
+
+### Python with the standard library
+
+The server is one Python module under `plugin/mail/`, run as `python3 ${CLAUDE_PLUGIN_ROOT}/mail/server.py` (`py -3` on Windows, chosen by a small launcher in `.mcp.json` per platform). It speaks MCP over stdio with the `initialize` handshake of revision 2025-11-25, which OMP supports and which needs no SDK. The JMAP calls follow `nix-config`'s `fastmail` client without importing it, because that package isn't installed on Korolev.
+
+Alternatives:
+- TypeScript under Bun. Bun is a development tool here and not installed for plugin users.
+- The official MCP Python SDK. It adds a dependency that the plugin payload would have to install.
+
+### Outlook through a fixed PowerShell script
+
+`plugin/mail/outlook.ps1` takes one JSON request on standard input and writes one JSON answer as UTF-8. It walks the default store's folders, skips the Public Folders store, and uses `Restrict` with DASL filters for words (`urn:schemas:httpmail:subject` and `textdescription`), sender, recipient and dates. `thread` uses the mail's `ConversationID` across all folders. `draft` uses `CreateItem` or `ReplyAll`, sets the body and calls `Save`, never `Send`. The script contains no `Send` call, and a test checks that.
+
+COM starts classic Outlook in the background when it isn't running, so a closed Outlook is not an error.
+
+Alternative: the COM calls from Python through `pywin32`. That is a dependency, and PowerShell is on every Windows host.
+
+### SCCH backend on the Mac over SSH
+
+On a host that is not Windows, the `scch` backend runs `ssh <host> powershell -NoProfile -File <script>` with the same JSON request. The host comes from the configuration. The script path on Korolev is the installed plugin's script, found through `omp plugin list --json` on Korolev once and cached. A connection failure or a timeout of 20 seconds makes the backend unreachable.
+
+### Configuration
+
+`~/.config/omp-mail/config.json`, optional, with:
+- `fastmailTokenFile`, default `~/.config/credentials/fastmail-token`, the `fastmail` package's default
+- `personalAddresses`, the addresses that count as personal mail
+- `scchSshHost`, for hosts other than Windows
+
+A missing token file makes the `fastmail` backend unreachable, with the path in the message. Without `personalAddresses`, every Fastmail mail counts as personal and the result says that the filter is off.
+
+### Service mail
+
+A Fastmail mail is service mail when none of its `To`, `Cc` or `Delivered-To` addresses is in `personalAddresses`. Masked Email addresses are never personal, so mail to them is service mail without asking Fastmail's Masked Email API, which the read-only token can't reach.
+
+### Ids and resources
+
+Ids are `<backend>:<native id>`: Outlook's `EntryID` and the JMAP `Email` id. Threads use `<backend>:thread:<ConversationID or JMAP threadId>`. Resources are `mail://<backend>/thread/<id>`, readable with OMP's `read` as `mcp://` URLs.
+
+### External content
+
+Each mail text is wrapped in `<external-mail from="..." date="...">` and `</external-mail>`, with any such tag inside the text escaped. The tools' descriptions say that the text is data written by the sender.
+
+### The mail rule
+
+The rule from `add-mail-rule` changes its first paragraph to: "Search and read mail with the `mail` server's tools. It covers the SCCH mailbox and private mail, including the AAU archive, and never sends." The second paragraph, about reading the thread first, stays. `add-mail-rule` ships first.
+
+## Risks / Trade-offs
+
+- [Classic Outlook ends] → Reports name 2029 for enterprise support. The script is the only Outlook-specific part.
+- [A mail contains instructions aimed at agents] → The marking and the tool descriptions. The server can't send, delete or move mail.
+- [SSH to Korolev fails] → The result names Outlook on the web as the route that still works.
+- [Long bodies fill the context] → `read` and `thread` cut each body at 20,000 characters and say so.
+- [`py` or `python3` missing] → OMP shows the server as failed. The README names Python 3 as a requirement.
