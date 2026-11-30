@@ -18,6 +18,7 @@ import http.server
 import imaplib
 import secrets
 import socket
+import ssl
 import threading
 import time
 import urllib.parse
@@ -27,6 +28,8 @@ import configparser
 import datetime
 import email
 import email.message
+import email.errors
+import email.headerregistry
 import email.header
 import email.utils
 import fnmatch
@@ -230,11 +233,26 @@ def thunderbird_profiles(root: Path) -> list[Path]:
     return found
 
 
+def unfold(value: object) -> str:
+    """Headers read from mbox keep their folding line breaks, which a new header must not carry."""
+    return re.sub(r"\r?\n[ \t]*", " ", str(value))
+
+
+def decoded(value: str) -> str:
+    return str(email.header.make_header(email.header.decode_header(value))).strip()
+
+
 def header(message, name: str) -> str:
     value = message.get(name)
     if value is None:
         return ""
-    return str(email.header.make_header(email.header.decode_header(str(value)))).strip()
+    return decoded(unfold(value))
+
+
+def addresses(message, *names: str) -> list[tuple[str, str]]:
+    """Splits the raw, still encoded headers first, so a comma inside an encoded name stays in the name."""
+    raw = [unfold(message.get(n, "")) for n in names]
+    return [(decoded(name), address) for name, address in email.utils.getaddresses(raw) if address]
 
 
 def message_text(message) -> tuple[str, list[str]]:
@@ -395,28 +413,44 @@ AUTHORITY = "https://login.microsoftonline.com/organizations/oauth2/v2.0"
 IMAP_SCOPE = "https://outlook.office.com/IMAP.AccessAsUser.All offline_access"
 KEYCHAIN_SERVICE = "omp-mail-scch"
 SIGN_IN = f"run `python {Path(__file__).resolve()} sign-in` on this computer and sign in to the SCCH account in the browser"
+# `security -i` reads at most 4096 bytes per line and runs the rest as another command.
+KEYCHAIN_LINE = 4096
 
 
 class Keychain:
-    """Keeps the sign-in in the macOS keychain. `security -i` reads the secret from standard
-    input, so it never shows in the process list."""
+    """Keeps the sign-in in the macOS keychain as one item, with the address and the refresh
+    token as its password. `security -i` reads the secret from standard input, so it never
+    shows in the process list."""
 
     def __init__(self, runner: Callable[..., subprocess.CompletedProcess] = subprocess.run):
         self.runner = runner
 
+    def run(self, command: list[str], **kw) -> subprocess.CompletedProcess:
+        try:
+            return self.runner(["/usr/bin/security", *command], capture_output=True, **kw)
+        except OSError:
+            raise MailError("SCCH drafts outside Windows need the macOS keychain, which this computer doesn't have. Nothing was saved or sent.") from None
+
     def load(self) -> dict | None:
-        done = self.runner(["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"],
-                           capture_output=True)
-        if done.returncode != 0:
+        done = self.run(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", "scch", "-w"])
+        if done.returncode == 44:  # errSecItemNotFound
             return None
-        return json.loads(base64.b64decode(done.stdout.strip()))
+        if done.returncode != 0:
+            raise MailError(f"cannot read the sign-in from the keychain (security exit code {done.returncode}). Nothing was saved or sent.")
+        address, _, token = done.stdout.decode("ascii", errors="replace").strip().partition("|")
+        return {"address": address, "refreshToken": token} if address and token else None
 
     def save(self, value: dict) -> None:
-        secret = base64.b64encode(json.dumps(value).encode("utf-8")).decode("ascii")
-        command = f"add-generic-password -U -s {KEYCHAIN_SERVICE} -a {value['address']} -w {secret}\n"
-        done = self.runner(["/usr/bin/security", "-i"], input=command.encode("ascii"), capture_output=True)
+        secret = f"{value['address']}|{value['refreshToken']}"
+        if not re.fullmatch(r"[\x21-\x7e]+", secret) or '"' in secret or "\\" in secret:
+            raise MailError("the sign-in can't be stored, because Microsoft's token holds characters the keychain command can't take")
+        command = f"add-generic-password -U -s {KEYCHAIN_SERVICE} -a scch -w {secret}\n".encode("ascii")
+        if len(command) >= KEYCHAIN_LINE:
+            raise MailError("the sign-in can't be stored, because Microsoft's token is longer than the keychain command accepts")
+        # The error output can echo parts of the command, so only the exit code is reported.
+        done = self.run(["-i"], input=command)
         if done.returncode != 0:
-            raise MailError(f"cannot store the sign-in in the keychain: {done.stderr.decode(errors='replace').strip()}")
+            raise MailError(f"cannot store the sign-in in the keychain (security exit code {done.returncode})")
 
 
 def post_form(url: str, fields: dict, opener: Opener) -> dict:
@@ -439,6 +473,9 @@ def token_claims(id_token: str) -> dict:
 
 
 class _Redirect(http.server.BaseHTTPRequestHandler):
+    # A browser may open a spare connection that never sends a request.
+    timeout = 10
+
     def do_GET(self):
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         if "code" not in query and "error" not in query:
@@ -455,21 +492,26 @@ class _Redirect(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class _Redirect6(http.server.ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
 def sign_in(store=None, opener: Opener = open_url, browser: Callable[[str], object] = webbrowser.open) -> str:
     """Signs in through the system browser with PKCE and stores the refresh token and address."""
     store = store or Keychain()
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
     state = secrets.token_urlsafe(16)
-    listeners = [http.server.HTTPServer(("127.0.0.1", 0), _Redirect)]
+    listeners = [http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Redirect)]
     port = listeners[0].server_address[1]
     try:
         # Browsers may resolve localhost to ::1 first, so the same port listens there too.
-        listeners.append(type("V6", (http.server.HTTPServer,), {"address_family": socket.AF_INET6})(("::1", port), _Redirect))
+        listeners.append(_Redirect6(("::1", port), _Redirect))
     except OSError:
         pass
     answered = threading.Event()
     for listener in listeners:
+        listener.daemon_threads = True
         listener.query, listener.answered = None, answered
         threading.Thread(target=listener.serve_forever, daemon=True).start()
     redirect = f"http://localhost:{port}"
@@ -486,45 +528,63 @@ def sign_in(store=None, opener: Opener = open_url, browser: Callable[[str], obje
     query = next((l.query for l in listeners if l.query), {})
     if not query:
         raise MailError("no answer from the browser within 5 minutes")
-    if query.get("state", [""])[0] != state:
-        raise MailError(f"the sign-in failed: {query.get('error_description', query.get('error', ['wrong state']))[0]}")
+    if "error" in query:
+        raise MailError(f"the sign-in failed: {query.get('error_description', query['error'])[0]}")
+    if query.get("state", [""])[0] != state or not query.get("code"):
+        raise MailError("the sign-in failed: the browser's answer doesn't belong to this sign-in")
     answer = post_form(f"{AUTHORITY}/token", {
-        "client_id": CLIENT_ID, "grant_type": "authorization_code", "code": query.get("code", [""])[0],
+        "client_id": CLIENT_ID, "grant_type": "authorization_code", "code": query["code"][0],
         "redirect_uri": redirect, "code_verifier": verifier, "scope": scope}, opener)
-    if "refresh_token" not in answer:
-        raise MailError(f"the sign-in failed: {answer.get('error_description') or answer.get('error')}")
+    if "refresh_token" not in answer or "id_token" not in answer:
+        raise MailError(f"the sign-in failed: {answer.get('error_description') or answer.get('error') or 'no token in the answer'}")
     claims = token_claims(answer["id_token"])
     address = claims.get("email") or claims.get("preferred_username")
+    if not address:
+        raise MailError("the sign-in failed: Microsoft's answer names no mail address")
     store.save({"address": address, "refreshToken": answer["refresh_token"]})
     return address
+
+
+def recipients(value: str) -> list[tuple[str, str]]:
+    """Agents write recipients as Outlook does, separated by semicolons."""
+    return [p for p in email.utils.getaddresses([value.replace(";", ",")]) if p[1]]
+
+
+def address_list(pairs: list[tuple[str, str]]) -> list[email.headerregistry.Address]:
+    return [email.headerregistry.Address(display_name=name, addr_spec=address) for name, address in pairs]
 
 
 def draft_message(args: dict, address: str, original=None) -> email.message.EmailMessage:
     """Builds the draft as a reply in the original's conversation, or as a new mail."""
     draft = email.message.EmailMessage()
     draft["From"] = address
-    to, cc, subject, body = "", "", "", args.get("body") or ""
+    to, cc, subject, body = [], [], "", args.get("body") or ""
     if original is not None:
         own = address.lower()
-        to = header(original, "Reply-To") or header(original, "From")
+        to = addresses(original, "Reply-To") or addresses(original, "From")
         if args.get("replyAll"):
-            others = email.utils.getaddresses([header(original, "To"), header(original, "Cc")])
-            known = {a.lower() for _, a in email.utils.getaddresses([to])} | {own}
-            cc = ", ".join(email.utils.formataddr(p) for p in others if p[1] and p[1].lower() not in known)
+            known = {a.lower() for _, a in to} | {own}
+            cc = [p for p in addresses(original, "To", "Cc") if p[1].lower() not in known]
         subject = header(original, "Subject")
         if not re.match(r"(re|aw)\s*:", subject, re.IGNORECASE):
             subject = "Re: " + subject
         mid = header(original, "Message-ID")
-        draft["In-Reply-To"] = mid
-        draft["References"] = " ".join(filter(None, [header(original, "References"), mid]))
+        if mid:
+            draft["In-Reply-To"] = mid
+            draft["References"] = " ".join(filter(None, [header(original, "References"), mid]))
         quoted = "\n".join("> " + line for line in message_text(original)[0].splitlines())
         body += f"\n\nOn {header(original, 'Date')}, {header(original, 'From')} wrote:\n{quoted}\n"
-    to, cc, subject = args.get("to") or to, args.get("cc") or cc, args.get("subject") or subject
+    to = recipients(args["to"]) if args.get("to") else to
+    cc = recipients(args["cc"]) if args.get("cc") else cc
+    subject = args.get("subject") or subject
     if not to:
         raise MailError("a new mail needs to and subject")
-    draft["To"], draft["Subject"] = to, subject
-    if cc:
-        draft["Cc"] = cc
+    try:
+        draft["To"], draft["Subject"] = address_list(to), subject
+        if cc:
+            draft["Cc"] = address_list(cc)
+    except (ValueError, email.errors.HeaderParseError) as exc:
+        raise MailError(f"the draft has an invalid header: {exc}") from None
     draft["Date"] = email.utils.formatdate(localtime=True)
     draft["Message-ID"] = email.utils.make_msgid(domain=address.rpartition("@")[2] or None)
     draft.set_content(body)
@@ -537,7 +597,8 @@ class ImapDrafts:
     def __init__(self, store=None, opener: Opener = open_url, connect: Callable[[], imaplib.IMAP4] | None = None):
         self.store = store or Keychain()
         self.opener = opener
-        self.connect = connect or (lambda: imaplib.IMAP4_SSL(SCCH_IMAP_HOST, 993, timeout=LOCAL_TIMEOUT))
+        self.connect = connect or (lambda: imaplib.IMAP4_SSL(SCCH_IMAP_HOST, 993, ssl_context=ssl.create_default_context(),
+                                                             timeout=LOCAL_TIMEOUT))
         self.access = None
 
     def token(self) -> tuple[str, str]:
@@ -583,7 +644,7 @@ class ImapDrafts:
                 except (imaplib.IMAP4.error, OSError):
                     pass
         except imaplib.IMAP4.error as exc:
-            raise MailError(f"the SCCH mailbox refused the draft: {exc}. Nothing was saved or sent.") from None
+            raise MailError(f"the SCCH mailbox refused the draft: {str(exc).rstrip('.')}. Nothing was saved or sent.") from None
         except OSError as exc:
             raise Unreachable(f"the SCCH mailbox cannot be reached over IMAP: {exc}") from None
         if status != "OK":

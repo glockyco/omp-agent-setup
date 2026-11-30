@@ -11,8 +11,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import urllib.parse
 import urllib.request
+import email.policy
+import ssl
 
 # Importing the server must not write __pycache__ into the plugin payload or the installed release.
 sys.dont_write_bytecode = True
@@ -289,7 +292,7 @@ class Thunderbird(unittest.TestCase):
         self.assertFalse(failed, text)
         self.assertIn("Nothing was sent.", text)
         folder, flags, raw = self.imap.appended
-        self.assertEqual((folder, flags), ('"Drafts"', "(\\Draft \\Seen)"))
+        self.assertEqual((folder, flags), ('"Entw&APw-rfe"', "(\\Draft \\Seen)"))
         draft = email.message_from_bytes(raw)
         self.assertEqual(draft["In-Reply-To"], "<a2@x>")
         self.assertEqual(draft["References"], "<a1@x> <a2@x>")
@@ -350,23 +353,93 @@ class MemoryStore:
 
 
 class FakeImap:
-    def __init__(self):
+    def __init__(self, append_status="OK"):
         self.appended = None
         self.auth = None
+        self.append_status = append_status
+        self.logged_out = False
+
+    def __getattr__(self, name):
+        # Any IMAP command beyond these four could change or send mail.
+        raise AssertionError(f"the draft used the IMAP command {name}")
 
     def authenticate(self, mechanism, answer):
         assert mechanism == "XOAUTH2"
         self.auth = answer(b"").decode()
 
     def list(self):
-        return "OK", [b'(\\HasNoChildren) "/" Inbox', b'(\\HasNoChildren \\Drafts) "/" Drafts']
+        # IMAP names non-ASCII folders in modified UTF-7, which APPEND takes back unchanged.
+        return "OK", [b'(\\HasNoChildren) "/" Inbox', b'(\\HasNoChildren \\Drafts) "/" "Entw&APw-rfe"']
 
     def append(self, folder, flags, when, raw):
         self.appended = (folder, flags, raw)
-        return "OK", [b"APPEND completed"]
+        return self.append_status, [b"APPEND completed"]
 
     def logout(self):
-        pass
+        self.logged_out = True
+
+
+class Drafts(unittest.TestCase):
+    ORIGINAL = (b"Message-ID: <m3@x>\r\nReferences: <m1@x>\r\n <m2@x>\r\n"
+                b"From: =?utf-8?Q?M=C3=BCller=2C_Hans?= <hans@x.at>\r\n"
+                b"To: Johann Glock <Johann.Glock@scch.at>, =?utf-8?Q?Mayer=2C_Eva?= <eva@x.at>\r\n"
+                b"Cc: Brian <brian@andritz.com>\r\nDate: Thu, 20 Nov 2026 07:43:47 +0100\r\n"
+                b"Subject: A long subject that a mail client folds\r\n because it is long\r\n\r\nThe text.\r\n")
+
+    def test_a_reply_unfolds_headers_and_keeps_encoded_names_whole(self):
+        original = email.message_from_bytes(self.ORIGINAL)
+        draft = mail.draft_message({"replyAll": True, "body": "Hi"}, "johann.glock@scch.at", original)
+        parsed = email.message_from_bytes(draft.as_bytes(), policy=email.policy.default)
+        self.assertEqual(parsed["Subject"], "Re: A long subject that a mail client folds because it is long")
+        self.assertEqual(parsed["References"], "<m1@x> <m2@x> <m3@x>")
+        self.assertEqual([(a.display_name, a.addr_spec) for a in parsed["To"].addresses], [("M\u00fcller, Hans", "hans@x.at")])
+        self.assertEqual([a.addr_spec for a in parsed["Cc"].addresses], ["eva@x.at", "brian@andritz.com"])
+        self.assertEqual(parsed["Cc"].addresses[0].display_name, "Mayer, Eva")
+
+    def test_semicolons_separate_recipients(self):
+        draft = mail.draft_message({"to": "a@x.at; Bea <b@y.at>", "subject": "s"}, "j@scch.at")
+        parsed = email.message_from_bytes(draft.as_bytes(), policy=email.policy.default)
+        self.assertEqual([a.addr_spec for a in parsed["To"].addresses], ["a@x.at", "b@y.at"])
+
+    def test_an_original_without_message_id_gets_no_empty_thread_headers(self):
+        original = email.message_from_bytes(b"From: a@x.at\r\nSubject: s\r\n\r\nt\r\n")
+        draft = mail.draft_message({}, "j@scch.at", original)
+        self.assertNotIn("In-Reply-To", draft)
+        self.assertNotIn("References", draft)
+
+    def test_a_header_with_a_line_break_is_refused(self):
+        with self.assertRaises(mail.MailError):
+            mail.draft_message({"to": "a@x.at", "subject": "s\r\nBcc: b@y.at"}, "j@scch.at")
+
+    def imap_drafts(self, imap=None, connect=None):
+        store = MemoryStore({"address": "j@scch.at", "refreshToken": "r1"})
+        opener = lambda request: json.dumps({"access_token": "a1"}).encode()
+        return mail.ImapDrafts(store=store, opener=opener, connect=connect or (lambda: imap))
+
+    def test_the_drafts_folder_is_found_by_its_attribute(self):
+        imap = FakeImap()
+        self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s"})
+        self.assertEqual(imap.appended[0], '"Entw&APw-rfe"')
+
+    def test_a_refused_append_saves_nothing_and_logs_out(self):
+        imap = FakeImap(append_status="NO")
+        with self.assertRaises(mail.MailError) as caught:
+            self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s"})
+        self.assertIn("Nothing was saved or sent", str(caught.exception))
+        self.assertTrue(imap.logged_out)
+
+    def test_no_connection_is_unreachable(self):
+        def connect():
+            raise OSError("no route to host")
+        with self.assertRaises(mail.Unreachable):
+            self.imap_drafts(connect=connect).save({"to": "a@x.at", "subject": "s"})
+
+    def test_the_connection_verifies_the_certificate(self):
+        with unittest.mock.patch.object(mail.imaplib, "IMAP4_SSL") as connect:
+            mail.ImapDrafts(store=MemoryStore(None)).connect()
+        context = connect.call_args.kwargs["ssl_context"]
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
 
 
 class SignIn(unittest.TestCase):
@@ -391,14 +464,58 @@ class SignIn(unittest.TestCase):
         self.assertTrue(exchanged[0]["code_verifier"])
         self.assertEqual(store.value, {"address": "Johann.Glock@scch.at", "refreshToken": "r1"})
 
-    def test_the_keychain_secret_never_reaches_the_command_line(self):
-        calls = []
-        keychain = mail.Keychain(lambda command, **kw: calls.append((command, kw)) or subprocess.CompletedProcess(command, 0, b"", b""))
-        keychain.save({"address": "johann@scch.at", "refreshToken": "secret-token"})
-        command, kw = calls[0]
-        secret = base64.b64encode(json.dumps({"address": "johann@scch.at", "refreshToken": "secret-token"}).encode()).decode()
-        self.assertEqual(command, ["/usr/bin/security", "-i"])
-        self.assertIn(secret.encode(), kw["input"])
+    def test_an_error_from_the_browser_is_reported(self):
+        def browser(link):
+            query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(link).query))
+            redirect = query["redirect_uri"].replace("localhost", "127.0.0.1")
+            answer = urllib.parse.urlencode({"error": "access_denied", "error_description": "AADSTS53003: blocked by Conditional Access", "state": query["state"]})
+            urllib.request.urlopen(f"{redirect}/?{answer}", timeout=5).read()
+
+        with self.assertRaises(mail.MailError) as caught:
+            mail.sign_in(MemoryStore(None), lambda request: self.fail("exchanged a code after an error"), browser)
+        self.assertIn("AADSTS53003", str(caught.exception))
+
+
+class FakeSecurity:
+    """Stands in for /usr/bin/security with one keychain item."""
+
+    def __init__(self):
+        self.password = None
+        self.commands = []
+
+    def __call__(self, command, **kw):
+        self.commands.append(command)
+        if command[1:] == ["-i"]:
+            line = kw["input"].decode()
+            self.password = line.split(" -w ", 1)[1].strip()
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+        if self.password is None:
+            return subprocess.CompletedProcess(command, 44, b"", b"not found")
+        return subprocess.CompletedProcess(command, 0, self.password.encode() + b"\n", b"")
+
+
+class Keychain(unittest.TestCase):
+    def test_what_is_saved_loads_back_and_never_reaches_the_command_line(self):
+        security = FakeSecurity()
+        keychain = mail.Keychain(security)
+        self.assertIsNone(keychain.load())
+        keychain.save({"address": "johann@scch.at", "refreshToken": "1.AQ-secret_token*"})
+        self.assertEqual(keychain.load(), {"address": "johann@scch.at", "refreshToken": "1.AQ-secret_token*"})
+        self.assertFalse(any("secret" in part for command in security.commands for part in command))
+
+    def test_a_token_too_long_for_one_command_line_is_refused(self):
+        security = FakeSecurity()
+        with self.assertRaises(mail.MailError) as caught:
+            mail.Keychain(security).save({"address": "j@scch.at", "refreshToken": "t" * 5000})
+        self.assertEqual(security.commands, [])
+        self.assertNotIn("ttt", str(caught.exception))
+
+    def test_a_locked_keychain_is_not_mistaken_for_a_missing_sign_in(self):
+        locked = mail.Keychain(lambda command, **kw: subprocess.CompletedProcess(command, 36, b"", b"secret tail"))
+        with self.assertRaises(mail.MailError) as caught:
+            locked.load()
+        self.assertIn("exit code 36", str(caught.exception))
+        self.assertNotIn("secret tail", str(caught.exception))
 
 
 class NeverSends(unittest.TestCase):
