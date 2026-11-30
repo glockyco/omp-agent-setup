@@ -50,6 +50,8 @@ Because the generator only writes to a project root, the payload is produced by 
 
 The existing `openspec-adapters` check then compares payload against a fresh generation, so a stale payload and a hand-edited payload fail identically.
 
+Identical generated files committed into repositories with separate formatting regimes acquire two owners and diverge. The audit found three distinct contents across nine roots that all reported the same generator version.
+
 Alternatives considered:
 
 - **Keep generating into `.omp/` here and symlink into the payload.** Rejected: two locations again, and `cp -R` would resolve or break the link depending on how the derivation copies it.

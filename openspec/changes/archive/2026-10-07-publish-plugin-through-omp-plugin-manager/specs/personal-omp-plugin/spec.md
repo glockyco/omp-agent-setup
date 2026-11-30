@@ -110,13 +110,19 @@ The generated payload SHALL be written only by the generator. Repository formatt
 
 The repository SHALL publish marketplace `glockyco` with plugin `personal` and runtime identity `personal@glockyco`. Its catalog SHALL identify a self-contained plugin payload, an explicit semantic release version, and an LSP configuration contained within that payload. The payload SHALL declare both runtime extension modules through its OMP package manifest.
 
-The documented installation SHALL use `omp plugin marketplace add glockyco/omp-agent-setup` followed by `omp plugin install --scope user personal@glockyco`. The documented upgrade SHALL use `omp plugin marketplace update glockyco` followed by `omp plugin upgrade --scope user personal@glockyco`, then a fresh OMP session. Runtime publication SHALL NOT require or expose a Nix plugin package output; the independent shared OpenSpec validator SHALL remain available.
+Runtime publication SHALL NOT require or expose a Nix plugin package. The independent shared OpenSpec validator SHALL remain available.
 
 #### Scenario: Install the published personal plugin
 
 - **WHEN** an owner follows the documented user-scoped marketplace installation in a fresh OMP profile
 - **THEN** OMP lists one enabled personal marketplace release at the advertised version
 - **AND** its payload resolves from the plugin manager's installed cache, not a mutable repository checkout
+
+#### Scenario: Follow the documented marketplace procedure
+
+- **WHEN** someone follows the documented installation and upgrade procedure
+- **THEN** installation uses `omp plugin marketplace add glockyco/omp-agent-setup` followed by `omp plugin install --scope user personal@glockyco`
+- **AND** upgrade uses `omp plugin marketplace update glockyco` followed by `omp plugin upgrade --scope user personal@glockyco`, then a fresh OMP session
 
 #### Scenario: Consume shared OpenSpec validation
 
@@ -126,14 +132,13 @@ The documented installation SHALL use `omp plugin marketplace add glockyco/omp-a
 
 ### Requirement: Isolated complete release verification
 
-The release gate SHALL validate the catalog and demonstrate actual install, runtime discovery, and upgrade under a temporary HOME with isolated configuration, data and cache roots. It SHALL use no provider credentials or model request, SHALL leave real OMP state unchanged, and SHALL remove its temporary profiles.
-
-Verification SHALL observe both declared extension factories, the commit tool, all three annotation command registrations, all declared skills and their support assets, the always-applied personal policy, each workflow command exactly once, and every declared LSP override. A list or doctor result alone SHALL NOT satisfy runtime verification. Deterministic executable probes MAY prove configuration selection but SHALL NOT be reported as real language-server protocol or native-browser acceptance.
+The release gate SHALL validate the catalog and observe real install, runtime discovery and upgrade with temporary HOME and isolated config, data and cache. It SHALL leave real OMP state unchanged, use no provider credentials or model requests, and remove its temporary profiles. A list or doctor result alone SHALL NOT suffice. Executable probes MAY prove configuration selection but SHALL NOT count as language-server protocol or browser acceptance.
 
 #### Scenario: Complete marketplace release is tested
 
 - **WHEN** the gate installs the candidate catalog into a disposable profile
 - **THEN** it observes all declared runtime capabilities from that installed release and no duplicate workflow commands
+- **AND** it observes both extension factories, the commit tool, all three annotation command registrations, all declared skills and support assets, the always-applied personal policy, each workflow command exactly once and every declared LSP override
 - **AND** Marksman remains unselected when both Marksman and Markdown Oxide executable probes are available with matching root markers
 - **AND** real user OMP state is unchanged and temporary profiles are removed
 

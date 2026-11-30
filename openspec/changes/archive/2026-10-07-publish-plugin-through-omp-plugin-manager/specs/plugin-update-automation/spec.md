@@ -22,9 +22,7 @@ The downstream host SHALL retain its previous deployment until its own applicabl
 
 ### Requirement: Version-signalled marketplace releases
 
-Every distributed runtime release SHALL declare the same semantic version in the personal catalog entry and payload package manifest. Runtime-content, generated-adapter, catalog LSP semantics, or compatibility changes SHALL bump that version in the same reviewed release revision. Development-only or documentation-only changes MAY leave the runtime version unchanged. A marketplace metadata version or source commit alone SHALL NOT replace the personal catalog entry's version signal.
-
-The release gate SHALL reject mismatched versions and a changed runtime payload without a newer semantic version. Published release tags SHALL be immutable and SHALL identify the reviewed release commit. A corrective rollback SHALL restore known-good runtime content in a newer reviewed version rather than overwrite a published version or tag.
+The personal catalog entry and payload manifest SHALL declare the same semantic release version. Runtime-content, generated-adapter, catalog LSP or compatibility changes SHALL bump it in the same reviewed revision. Development-only or documentation-only changes MAY leave it unchanged. Marketplace metadata or a commit alone SHALL NOT replace the version signal. Published tags SHALL remain immutable and identify the reviewed release commit.
 
 #### Scenario: A newer release is published
 
@@ -46,19 +44,19 @@ The release gate SHALL reject mismatched versions and a changed runtime payload 
 
 - **WHEN** the owner authorizes publication of known-good content as a newer corrective release
 - **THEN** the ordinary catalog-refresh and user-scoped upgrade procedure installs it
+- **AND** the corrective release restores the known-good runtime content
 - **AND** no published tag or same-version cache content is rewritten as the rollback mechanism
 
 ### Requirement: Upgrade acceptance preserves deliberate state
 
-The release gate SHALL exercise catalog refresh and plugin upgrade in a disposable profile using a newer fixture release. It SHALL verify the new installed version and complete capability surface after a fresh load. It SHALL also verify that disabled state, selected features, and plugin settings already present in the native manager are not silently reset by upgrade.
-
-Current instructions SHALL distinguish targeted reinstallation from newer-version detection and SHALL require catalog refresh before the explicit user-scoped target upgrade. They SHALL NOT instruct users to rely on startup notifications or all-plugin partial-success output as release acceptance.
+The release gate SHALL test catalog refresh and upgrade to a newer fixture in a disposable profile. It SHALL verify the new installed version, complete capability discovery after a fresh load, and preservation of disabled state, selected features and manager settings. Documentation SHALL distinguish targeted reinstallation from newer-version detection and require catalog refresh before explicit user-scoped upgrade.
 
 #### Scenario: Upgrade a disposable candidate
 
 - **WHEN** the gate refreshes a candidate catalog to a newer declared version and upgrades `personal@glockyco` in user scope
 - **THEN** the installed registry and a fresh capability load use the newer version
 - **AND** the gate proves all declared capabilities remain available when the plugin is enabled
+- **AND** neither startup notifications nor all-plugin partial-success output counts as release acceptance
 
 #### Scenario: Upgrade an intentionally disabled plugin
 

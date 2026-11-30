@@ -2,9 +2,7 @@
 
 ### Requirement: Autonomous atomic checkpoints
 
-During multi-step engineering work, the agent SHALL create an atomic commit after each coherent, verified unit of work, even when the user did not explicitly request a commit. It SHALL not wait for the complete change when an earlier unit already forms a truthful, independently useful checkpoint.
-
-Before each commit, the agent SHALL stage only changes owned by the current task, inspect the staged diff, and use `personal_commit` for commit transport. Each commit SHALL contain one subject and leave applicable build and test checks passing.
+During multi-step engineering work, the agent SHALL commit each coherent, verified unit atomically without waiting for a request or for the entire change to finish. Each checkpoint SHALL be independently useful, contain one subject and leave applicable checks passing. Before committing with `personal_commit`, the agent SHALL stage only task-owned changes and inspect the staged diff.
 
 #### Scenario: Complete one unit of a multi-step change
 
