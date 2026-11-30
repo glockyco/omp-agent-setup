@@ -70,7 +70,7 @@ The personal extension uses only runtime APIs already available in OMP's Bun pro
 
 ### Structured commits
 
-`personal_commit` accepts structured `commit`, `amend`, and `preview` input. Keep Git hooks enabled. Never stage, push, bypass hooks, or run planning commands from the extension. Preview must not mutate the repository. Agents stage only task-owned changes and create local commits at coherent, verified checkpoints. A push requires an explicit user request.
+Keep repository hooks authoritative and preview read-only. Do not add staging, push or planning operations to `personal_commit`. For verified checkpoints and the private notes backup exception, follow the [commit policy](plugin/skills/commit-policy/SKILL.md).
 
 ### Vault
 

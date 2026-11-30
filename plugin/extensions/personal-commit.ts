@@ -1,6 +1,6 @@
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, parse } from "node:path";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 
 export type CommitAction = "commit" | "amend" | "preview";
@@ -9,7 +9,7 @@ export interface CommitInput {
 	action: CommitAction;
 	subject: string;
 	body: string;
-	/** Repository to commit in. Relative values resolve against the session directory. */
+	/** Absolute target path. Omit it to use the session directory. */
 	repo?: string;
 }
 
@@ -21,10 +21,12 @@ export interface CommandResult {
 
 export type CommandRunner = (args: string[], cwd: string) => Promise<CommandResult>;
 
-const SUBJECT_PATTERN = /^[a-z]+(\([^)]+\))?!?: .+/u;
+const SUBJECT_PATTERN = /^[a-z]+(?:\([^)]+\))?: .+$/u;
+const BREAKING_SUBJECT = /^[a-z]+(?:\([^)]+\))?!:/u;
+const GITHUB_OWNER_PATH = /^\/?glockyco\/[\w.-]+\/?$/iu;
 const LINE_LENGTH = 72;
 
-export function parseCommitInput(params: Record<string, unknown>): CommitInput {
+export function parseCommitInput(params: Partial<Record<keyof CommitInput, unknown>>): CommitInput {
 	const action = params.action;
 	const subject = params.subject;
 	const body = params.body;
@@ -37,11 +39,27 @@ export function parseCommitInput(params: Record<string, unknown>): CommitInput {
 	if (subject.includes("\\n") || body.includes("\\n")) {
 		throw new Error("subject and body must use real structured fields, not literal \\n text");
 	}
-	const repo = params.repo;
-	if (repo !== undefined && typeof repo !== "string") {
-		throw new Error("repo must be a string path to a repository");
+	const trimmedSubject = subject.trim();
+	if (!trimmedSubject) throw new Error("commit subject is required");
+	if (trimmedSubject.length > LINE_LENGTH) {
+		throw new Error(`subject must be ${LINE_LENGTH} characters or less`);
 	}
-	return repo === undefined ? { action, subject, body } : { action, subject, body, repo };
+	if (/[\r\n]/u.test(subject)) throw new Error("subject must be one line");
+	if (!body.trim()) {
+		throw new Error("commit body is required and must explain why the change exists");
+	}
+	const repo = params.repo;
+	if (repo !== undefined) {
+		if (
+			typeof repo !== "string" ||
+			!isAbsolute(repo) ||
+			(process.platform === "win32" && parse(repo).root.length === 1)
+		) {
+			throw new Error("repo must be an absolute path. Omit it to use the session directory.");
+		}
+		return { action, subject: trimmedSubject, body, repo };
+	}
+	return { action, subject: trimmedSubject, body };
 }
 
 export function wrapBody(body: string, lineLength = LINE_LENGTH): string {
@@ -101,33 +119,18 @@ export function wrapBody(body: string, lineLength = LINE_LENGTH): string {
 }
 
 export function formatCommitMessage(input: Pick<CommitInput, "subject" | "body">): string {
-	const subject = input.subject.trim();
-	if (!SUBJECT_PATTERN.test(subject)) {
-		throw new Error("subject must match Conventional Commits: type[(scope)]!: summary");
-	}
-	if (subject.length > LINE_LENGTH) throw new Error("subject must be 72 characters or less");
-	if (subject.includes("\n")) throw new Error("subject must be one line");
-
-	if (!input.body.trim()) {
-		throw new Error("commit body is required and must explain why the change exists");
-	}
-	return `${subject}\n\n${wrapBody(input.body)}\n`;
+	return `${input.subject.trim()}\n\n${wrapBody(input.body)}\n`;
 }
 
 /**
- * Verify the repository a mutation will land in, and report its work tree root.
+ * Verify the target and report its work tree root.
  *
  * A caller that names the wrong directory must learn so here, before a message
  * file exists and before Git mutates anything. The root is reported rather than
  * the given path because Git walks up from a subdirectory, so the given path
  * alone does not identify the repository that receives the commit.
  */
-export async function resolveRepository(
-	repo: string | undefined,
-	cwd: string,
-	runner: CommandRunner = runGit,
-): Promise<string> {
-	const target = repo === undefined ? cwd : resolve(cwd, repo);
+async function resolveRepository(target: string, runner: CommandRunner): Promise<string> {
 	const stats = await stat(target).catch(() => undefined);
 	if (!stats) throw new Error(`repository path does not exist: ${target}`);
 	if (!stats.isDirectory()) throw new Error(`repository path is not a directory: ${target}`);
@@ -139,19 +142,45 @@ export async function resolveRepository(
 	return toplevel.stdout.trim();
 }
 
+function isPersonalOrigin(origin: string): boolean {
+	if (!origin.includes("://")) {
+		const path = /^(?:[^/@:\s]+@)?github\.com:(.+)$/iu.exec(origin)?.[1];
+		return path !== undefined && GITHUB_OWNER_PATH.test(path);
+	}
+	const url = URL.parse(origin);
+	return (
+		url !== null &&
+		(url.protocol === "https:" || url.protocol === "http:" || url.protocol === "ssh:") &&
+		url.hostname === "github.com" &&
+		GITHUB_OWNER_PATH.test(url.pathname)
+	);
+}
+
 export async function executeCommit(
-	input: CommitInput,
+	params: Partial<Record<keyof CommitInput, unknown>>,
 	cwd: string,
 	runner: CommandRunner = runGit,
 ): Promise<{ message: string; repository: string; result?: CommandResult }> {
-	const message = formatCommitMessage(input);
-	// Preview stays inert: it reads no filesystem and runs no Git, so it reports
-	// the path it would use rather than a verified work tree root.
-	if (input.action === "preview") {
-		return { message, repository: input.repo === undefined ? cwd : resolve(cwd, input.repo) };
+	const input = parseCommitInput(params);
+	const repository = await resolveRepository(input.repo ?? cwd, runner);
+	const origin = await runner(["remote", "get-url", "origin"], repository);
+	if (origin.exitCode !== 0 && origin.exitCode !== 2) {
+		throw new Error(
+			`Could not read the origin remote in ${repository}. Check the Git configuration.`,
+		);
 	}
-
-	const repository = await resolveRepository(input.repo, cwd, runner);
+	if (origin.exitCode === 2 || isPersonalOrigin(origin.stdout.trim())) {
+		if (BREAKING_SUBJECT.test(input.subject)) {
+			throw new Error(
+				"Do not put a breaking-change marker in the subject. Explain the breaking change in the body.",
+			);
+		}
+		if (!SUBJECT_PATTERN.test(input.subject)) {
+			throw new Error("subject must match Conventional Commits: type[(scope)]: summary");
+		}
+	}
+	const message = formatCommitMessage(input);
+	if (input.action === "preview") return { message, repository };
 	const directory = await mkdtemp(join(tmpdir(), "personal-commit-"));
 	const messagePath = join(directory, "message.txt");
 	try {
@@ -207,27 +236,26 @@ export default function personalCommit(pi: ExtensionAPI): void {
 		name: "personal_commit",
 		label: "Personal Commit",
 		description:
-			"Preview, create, or amend a Conventional Commit from separate subject and causal body fields. Does not stage or push.",
+			"Preview, create, or amend a local Git commit from separate subject and causal body fields. Uses Conventional Commits for glockyco GitHub repositories and repositories without origin. Does not stage or push.",
 		parameters: z.object({
 			action: z.enum(["commit", "amend", "preview"] as const),
-			subject: z.string(),
+			subject: z.string().describe(`one line, at most ${LINE_LENGTH} characters`),
 			body: z.string().describe("why the change exists, not who asked for it"),
 			repo: z
 				.string()
 				.optional()
 				.describe(
-					"repository to commit in; relative paths resolve against the session directory, and the default is the session repository",
+					"absolute repository path for any action, including preview. Omit to use the session directory",
 				),
 		}),
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
 			if (signal?.aborted) throw new Error("commit cancelled");
-			const input = parseCommitInput(params);
-			const { message, repository, result } = await executeCommit(input, ctx.cwd);
+			const { message, repository, result } = await executeCommit(params, ctx.cwd);
 			const output = result?.stdout.trim();
-			const target = input.action === "preview" ? "would commit in" : "repository";
+			const target = params.action === "preview" ? "would commit in" : "repository";
 			return {
 				content: [{ type: "text", text: `${target}: ${repository}\n${output || message}` }],
-				details: { action: input.action, message, repository },
+				details: { action: params.action, message, repository },
 			};
 		},
 	});

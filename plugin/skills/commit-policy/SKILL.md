@@ -1,6 +1,6 @@
 ---
 name: commit-policy
-description: Plan, stage, write, preview, create, amend, or review atomic Git commits under the personal Conventional Commits policy. Use after a coherent, verified unit of work, even without an explicit commit request. Preserve useful revision history, use personal_commit for commit and amend transport, and never push without an explicit request.
+description: Create, preview, amend or review atomic Git commits. Read after a coherent, verified unit of work or when preparing a contribution.
 ---
 
 # Commit policy
@@ -17,7 +17,7 @@ Before each commit:
 4. Confirm that the staged change has one subject and that applicable checks pass.
 5. Call `personal_commit`.
 
-Never stage unrelated or user-owned changes. If a file contains inseparable changes with different owners, delay the commit until you can separate them safely.
+Keep another task's changes out of an ordinary commit. If you cannot separate the changes safely, wait. The private notes vault backup is the only staging exception and follows the [notes skill](skill://notes).
 
 ## Preserve useful history
 
@@ -25,15 +25,19 @@ Create a new commit when later work makes a distinct correction or improvement t
 
 Amend only when the user requests it or when the immediate commit does not yet represent the intended atomic action. Do not amend a valid checkpoint only to make the final history appear perfect.
 
-Never push commits or tags without an explicit user request.
+Do not push commits or tags without an explicit request. The [notes backup procedure](skill://notes) authorizes only its private backup push.
 
 ## Write the message
 
-Use this subject form:
+In a repository without `origin` or with a GitHub `origin` owned by `glockyco`, use this subject form:
 
 ```text
-type[(scope)]!: imperative summary
+type[(scope)]: imperative summary
 ```
+
+Explain breaking changes in the body rather than marking the subject.
+
+For other origins, consult the project's CONTRIBUTING, AGENTS.md, pull request template and recent history for commit subjects and pull request titles and bodies. Keep the atomic checkpoint, causal body and no-push rules.
 
 The repository's hooks and CI define its permitted types, scopes, generated-file rules, and release policy. Do not repeat them here.
 
@@ -75,6 +79,6 @@ explicitly.
 
 Use `personal_commit` for preview, commit, and amend. Pass the subject and body as separate structured fields. Do not put escaped `\\n` sequences in either field.
 
-Pass `repo` when the target is not the session repository. A relative path resolves against the session directory. Check the repository path in every tool result.
+Use the absolute work tree path for `repo` when you name a target, even for preview. Omit it to use the OMP session directory, not the current shell directory. Check the verified root in the tool result.
 
-`personal_commit` checks the repository, formats the message, runs ordinary `git commit` or `git commit --amend` with hooks enabled, and reports the work tree root. It never stages, pushes, bypasses hooks, or runs planning commands. Stage with ordinary Git first.
+Preview checks the work tree without mutating it. Commit and amend honor Git hooks. Stage with Git first because the tool does not stage or push.
