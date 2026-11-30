@@ -20,6 +20,11 @@ The plugin SHALL block a structured `edit` or `write` targeting a file in the `n
 - **WHEN** an unopened gate receives an `edit` that includes one note and one file outside the vault
 - **THEN** neither file changes
 
+#### Scenario: Move a file into the notes vault
+
+- **WHEN** an unopened gate receives an `edit` with a source outside the vault and a move destination that resolves inside it
+- **THEN** it blocks the edit and neither path changes
+
 #### Scenario: Read and retry
 
 - **WHEN** the agent successfully reads `skill://notes` and retries in the same session
@@ -33,11 +38,11 @@ The plugin SHALL block a structured `edit` or `write` targeting a file in the `n
 
 ### Requirement: Gate state follows session boundaries
 
-The gate SHALL keep successful reads in memory for the calling session only. Start, switch, branch and clear SHALL discard earlier reads and pending read attempts. A result from before the reset SHALL NOT reopen the gate.
+The gate SHALL keep successful reads in memory for the calling session only. Start, switch, branch, clear and compaction SHALL discard earlier reads and pending read attempts. A result from before the reset SHALL NOT reopen the gate.
 
 #### Scenario: Leave the original context
 
-- **WHEN** OMP starts, switches, branches or clears a session after a successful read in the prior context
+- **WHEN** OMP starts, switches, branches, clears or compacts a session after a successful read in the prior context
 - **THEN** the next structured notes mutation needs a new successful read
 
 #### Scenario: Parent and child have separate reads

@@ -4,7 +4,7 @@
 
 ### Requirement: Structured commit input
 
-The `personal_commit` tool SHALL accept `commit`, `amend` and `preview` with separate subject and body fields and an optional `repo` path. Every action SHALL require a single-line subject of at most 72 characters and a nonempty causal body and SHALL reject literal `\n` in either field. The subject schema and generated help SHALL state the length limit.
+The `personal_commit` tool SHALL accept `commit`, `amend` and `preview` with separate subject and body fields. An explicit `repo` SHALL be absolute for every action. If omitted, the target SHALL be the session working directory. Every action SHALL require a single-line subject of at most 72 characters and a nonempty causal body and SHALL reject literal `\n` in either field. The subject schema and generated help SHALL state the length limit.
 
 #### Scenario: Preview a valid message
 
@@ -22,9 +22,14 @@ The `personal_commit` tool SHALL accept `commit`, `amend` and `preview` with sep
 - **THEN** it sees the 72-character limit
 - **AND** a subject longer than that is rejected without truncation in any repository
 
+#### Scenario: Reject a relative target for any action
+
+- **WHEN** commit, amend or preview receives a relative `repo`
+- **THEN** the tool rejects it before checking the repository and asks for an absolute path
+
 ### Requirement: Hook-preserving Git execution
 
-Commit and amend SHALL require any explicit `repo` to be absolute and default to the session working directory. They SHALL reject invalid targets before writing a temporary message or invoking a Git mutation. They SHALL use ordinary `git commit -F` or `git commit --amend -F` with one temporary message file and hooks enabled on native Windows, Linux and macOS.
+Commit and amend SHALL reject invalid targets before writing a temporary message or invoking a Git mutation. They SHALL use ordinary `git commit -F` or `git commit --amend -F` with one temporary message file and hooks enabled on native Windows, Linux and macOS.
 
 #### Scenario: Repository has a commit hook
 
@@ -68,12 +73,12 @@ Commit and amend SHALL require any explicit `repo` to be absolute and default to
 
 ### Requirement: Reported commit target
 
-Every action SHALL verify and report the Git work tree root. Preview MAY resolve a relative `repo` against the session working directory and SHALL perform only read-only repository checks, without writing a message file or making a Git mutation.
+Every action SHALL verify and report the Git work tree root. Preview SHALL perform only read-only repository checks, without writing a message file or making a Git mutation.
 
 #### Scenario: Preview names the path it would use
 
-- **WHEN** the tool previews a message with a relative target inside a Git work tree
-- **THEN** it resolves the path against the session working directory and reports the verified work tree root
+- **WHEN** the tool previews a message in the session work tree or at an explicit absolute target inside a work tree
+- **THEN** it reports the verified root of that work tree
 - **AND** it never writes a message file or makes a Git mutation
 
 #### Scenario: Preview a missing or invalid repository
