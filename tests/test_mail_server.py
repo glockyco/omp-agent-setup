@@ -204,6 +204,13 @@ class Outlook(unittest.TestCase):
         self.assertEqual([m["id"] for m in backend.search({"text": "x"})], ["scch:E1"])
         self.assertEqual([m["id"] for m in backend.thread("E1")], ["scch:E1"])
 
+    def test_no_matches_is_an_empty_list(self):
+        for empty in ({}, [], None):
+            backend = mail.OutlookBackend({}, self.answer({"result": empty}, []))
+            self.assertEqual(backend.search({"text": "x"}), [])
+        text, failed = call(mail.Server({"scch": mail.OutlookBackend({}, self.answer({"result": {}}, []))}), "search", {"text": "x"})
+        self.assertEqual((text, failed), ("No matches.", False))
+
     def test_a_timeout_is_unreachable(self):
         def runner(command, timeout):
             raise subprocess.TimeoutExpired(command, timeout)
