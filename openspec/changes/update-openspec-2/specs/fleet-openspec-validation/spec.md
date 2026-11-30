@@ -1,0 +1,110 @@
+## MODIFIED Requirements
+
+### Requirement: The shared definition owns the pinned version
+
+The shared CI definition SHALL pin an OpenSpec version supporting strict active validation and archived task completion. Its npm installation SHALL use a Node version supported by that OpenSpec release. Consumers SHALL select a workflow revision, not a CLI dependency, external CI installation or version input. Host-local commands SHALL use a separate host-owned installation.
+
+#### Scenario: A consuming repository is inspected
+
+- **WHEN** a consuming repository is searched for an OpenSpec CI CLI dependency
+- **THEN** it declares none
+- **AND** the version it validates with comes from the shared definition through its reviewed reference or retained flake lock
+
+#### Scenario: Upgrading the version
+
+- **WHEN** the OpenSpec version in the shared definition is raised
+- **THEN** each consuming repository adopts it by updating the shared workflow reference or retained flake input
+- **AND** no consuming repository is edited to name the new CLI version
+
+#### Scenario: A candidate version lacks the archive check
+
+- **WHEN** a version under consideration does not support validating archived task completion
+- **THEN** it is rejected as a source for the shared definition
+- **AND** the workflow fails when `openspec validate --help` lacks `--archived`
+
+#### Scenario: The pinned CLI supports complete validation
+
+- **WHEN** the workflow's CLI advertises archive support
+- **THEN** it runs `openspec validate --all --strict --no-interactive` and `openspec validate --archived --strict --no-interactive` without an archive-disable option
+
+#### Scenario: Caller tries to weaken the gate
+
+- **WHEN** a consumer configures a call to the shared workflow
+- **THEN** no supported input permits a CLI override, arbitrary commands, changed validation flags, or disabling archived checks
+
+### Requirement: One repository-owned CLI selection
+
+Native generation, reusable validation and retained Nix execution SHALL use the exact OpenSpec release selected by one repository-owned npm dependency. Its npm consumers SHALL run on a Node version supported by the CLI. Unrelated flake updates SHALL NOT change the CLI selection. Nix source and dependency inputs SHALL be fixed and verifiable. Existing `lib.openspecCheck` consumers SHALL retain their interface and artifact-only source boundary.
+
+#### Scenario: An upstream flake input changes OpenSpec
+
+- **WHEN** a lock refresh selects an upstream input containing another OpenSpec version
+- **THEN** repository Nix generation and validation still execute the repository-selected CLI
+- **AND** retained consumers need no CLI dependency or interface change
+
+#### Scenario: A Nix packaging lock is stale
+
+- **WHEN** the vendored npm lock identifies a different package or version than the canonical dependency
+- **THEN** validation rejects that packaging input before claiming toolchain parity
+
+#### Scenario: The package's Node floor changes
+
+- **WHEN** OpenSpec is selected at 2.2.0
+- **THEN** the native generator, reusable workflow and retained Nix package use Node 22.20.0 or newer
+
+### Requirement: Coordinated OpenSpec update artifacts
+
+One npm dependency SHALL be the version-update target. Synchronization SHALL derive the reusable workflow and documented host-hook version mirrors from it and regenerate the OpenSpec skills. Checks SHALL reject stale, missing or ambiguous mirrors. The caller's manifest or a version input SHALL NOT select the shared validator's CLI. Automated updates SHALL NOT propose that dependency, because a dependency-only change cannot pass.
+
+#### Scenario: Update the canonical CLI pin
+
+- **WHEN** the canonical npm version changes and synchronization runs
+- **THEN** the workflow install mirror, both documented hook comparisons and diagnostics, and generated skills match that selection
+- **AND** unrelated bytes remain unchanged
+
+#### Scenario: A generated mirror drifts
+
+- **WHEN** a mirror has another version or lacks a unique expected anchor
+- **THEN** the native gate fails with the affected boundary identified
+- **AND** malformed synchronization does not partially update other mirrors
+
+#### Scenario: A new OpenSpec release appears
+
+- **WHEN** Renovate finds a newer `@fission-ai/openspec` release
+- **THEN** it opens no pull request for it
+- **AND** the update happens only through the coordinated synchronization
+
+### Requirement: CI verifies the retained Nix generator
+
+GitHub CI SHALL execute the retained Nix CLI version check, compare the transformed generated skills and their assets byte for byte, and validate OpenSpec artifacts. A Nix-selected executable or skill drift SHALL fail that CI job independently of the native npm checks. All existing native platform and shared artifact checks SHALL remain enabled.
+
+#### Scenario: Nix generation disagrees with committed adapters
+
+- **WHEN** the actual Nix CLI produces transformed skills or reference files that differ from, are missing from, or are extra to the payload
+- **THEN** the Nix CI job fails
+- **AND** successful native npm checks do not turn the workflow green
+
+### Requirement: Validate the specs produced by open changes
+
+The shared workflow SHALL archive every open change in a disposable artifact copy and strictly validate the resulting specs. It SHALL fail on an archive error or invalid resulting spec, preserve the triggering checkout byte for byte and succeed when valid specs have no open changes. Prospective validation SHALL NOT require completed active tasks or unrelated repository dependencies.
+
+#### Scenario: Delta produces an invalid full spec
+
+- **WHEN** an open change passes strict delta validation but archive creates a main spec with a placeholder Purpose
+- **THEN** the shared workflow fails before that change merges and identifies the resulting spec failure
+
+#### Scenario: Multiple open changes contribute to the resulting specs
+
+- **WHEN** the repository contains multiple open changes
+- **THEN** the disposable copy archives every change before strict resulting-spec validation
+- **AND** the original active changes, accepted specs and archived changes remain unchanged
+
+#### Scenario: No open changes exist
+
+- **WHEN** the repository has valid specs and no open changes
+- **THEN** prospective validation succeeds after strictly validating those specs
+
+#### Scenario: Prospective archive fails
+
+- **WHEN** an open change cannot be archived in the disposable copy
+- **THEN** the workflow fails with that change's archive diagnostic and removes its scratch directory
