@@ -102,12 +102,12 @@ The skill SHALL optimize its default sources and guidance for computer science a
 
 ### Requirement: Host-native acquisition helper invocation
 
-The bundled PDF acquisition helper SHALL be invocable explicitly through host-owned Python 3 on Linux, macOS, and native Windows, including an installed-cache path containing spaces. Its guidance SHALL NOT require Nix, a patched shebang, executable Unix mode bits on Windows, or ambient Python packages. Loading the plugin SHALL not require Python or install the interpreter.
+The bundled PDF helper SHALL run through host-owned Python 3 on Linux, macOS and native Windows, including from an installed path with spaces. The skill SHALL direct agents to the resolved interpreter, including when `python3` on Windows is an execution alias. The plugin SHALL NOT install or require Python at discovery, or require Nix, a patched shebang, Unix mode bits on Windows or ambient packages for invocation.
 
 #### Scenario: Run an installed helper on Windows
 
 - **WHEN** a native Windows user invokes the installed helper using host Python and a correctly quoted path containing spaces
-- **THEN** deterministic acquisition fixtures execute with the same source precedence, explicit Unpaywall identity, PDF-byte validation, and source metadata as on Linux/macOS
+- **THEN** deterministic acquisition fixtures execute with the same source precedence, explicit Unpaywall identity, PDF-byte validation and source metadata as on Linux and macOS
 - **AND** invocation requires neither WSL nor Nix
 
 #### Scenario: Python is unavailable at plugin discovery
@@ -193,13 +193,13 @@ Before the workflow registers a preprint, it SHALL check authoritative indexes f
 
 ### Requirement: Keyed OpenAlex access
 
-The skill SHALL direct agents to obtain the OpenAlex key through the `vault` tool and to send it in a request header read from the delivered file. The key SHALL NOT appear in a URL, a tool argument or a log. Without the key, the skill SHALL have the agent stop the search and ask the person for the entry or its approval. It SHALL NOT direct a search without the key.
+The skill SHALL have agents obtain the OpenAlex key through `vault` and send it in a request header read from the delivered file. The key SHALL NOT appear in a URL, tool argument, child process argument or log. If the key is missing or refused, the agent SHALL stop the search and ask for the entry or its approval.
 
 #### Scenario: Key is available
 
 - **WHEN** an agent queries OpenAlex and the vault delivers the key
 - **THEN** the request carries the key in a header taken from the delivered file
-- **AND** no tool argument contains the key
+- **AND** any helper or direct request command receives the file path, not the key or expanded header, in its arguments
 
 #### Scenario: Key is not available
 
@@ -209,12 +209,17 @@ The skill SHALL direct agents to obtain the OpenAlex key through the `vault` too
 
 ### Requirement: Handover of coverage questions
 
-The skill SHALL run the survey program for questions about what exists on a topic and SHALL keep its own workflow for individual works.
+The plugin SHALL ship one `research-evidence` skill. Its entry SHALL keep routing, source rules, the prohibition on fabrication and the workflow for individual works or metadata. It SHALL keep survey operations in a bundled reference and direct the agent to read that reference before starting a survey.
 
 #### Scenario: Coverage question reaches the evidence skill
 
-- **WHEN** an agent that follows the research-evidence workflow is asked for the state of the art or the prior art on a topic
-- **THEN** the skill directs it to run the survey program before reading or reporting
+- **WHEN** an agent is asked for the state of the art or prior art on a topic
+- **THEN** the skill directs it to read the survey reference and run the program before reading or reporting on the search results
+
+#### Scenario: Verify one citation
+
+- **WHEN** an agent only verifies a named work's DOI or registers its metadata
+- **THEN** it follows the entry skill without loading the survey reference
 
 ### Requirement: Screening on title and abstract
 
