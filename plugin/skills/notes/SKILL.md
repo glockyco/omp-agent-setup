@@ -1,6 +1,6 @@
 ---
 name: notes
-description: Read, search, create or change notes, tasks, papers, projects, people, meetings or daily notes in the Obsidian vault `notes`, which holds work and personal notes. Use when work needs where something stands, what comes next, a deadline or an earlier decision, and before ending work that changes the state of an item such as a paper or project.
+description: Read, search or change the Obsidian vault `notes`. Use for its item handoffs, notes, tasks and recorded decisions, not for repository status alone.
 ---
 
 # Notes
@@ -10,19 +10,21 @@ The `notes` vault holds work and personal notes. `Conventions.md` in the vault d
 ## Reach the vault
 
 - While Obsidian runs, `vault://notes/<path>` reads and writes notes from any session, and `?op=` queries search, list tasks, backlinks, properties and unresolved links, and query bases.
-- Workbench draws Home, the review and Portfolio from notes that hold only a `workbench` code block. It also draws an Elsewhere panel in item, person and organization notes. While Obsidian runs, read the model Home shows with `obsidian eval code="app.plugins.plugins['glockyco-workbench'].api.now().then(model => JSON.stringify(model))"`, and the same way `api.review()` for the weekly review, `api.portfolio('<YYYY-MM>')` for Portfolio's month or `api.item('<note path>')` for one note's panel.
-- Otherwise use the folder: `~/src/github.com/glockyco/notes` on Korolev and `~/notes` on the Mac.
-- Create notes from their templates where `Conventions.md` says, with `obsidian create path="<path>" template=<template>`. Move and rename notes only with `obsidian move` and `obsidian rename`, because they update every link. Never move or rename note files directly.
+- For Workbench models, use the [Workbench API declaration](https://github.com/glockyco/obsidian-workbench/blob/main/src/main.ts#L205). For example, run `obsidian vault=notes eval code="app.plugins.plugins['glockyco-workbench'].api.review().then(model => JSON.stringify(model))"` while Obsidian is running.
+- Resolve the local root from the Obsidian vault registry by the vault name `notes`, preferring the open match, then the most recent. If unavailable, use `~/src/github.com/glockyco/notes` on Korolev or `~/notes` on the Mac.
+- Use the `obsidian-cli` skill for CLI operations and put `vault=notes` first. Create from the template that `Conventions.md` names, for example `obsidian vault=notes create path="<path>" template="<template>"`. Use Obsidian to move and rename notes so it can update links. Do not move note files directly.
 - Checkboxes in `Templates/` are template content. Leave them out of task lists.
 
 ## Write
 
 - Write notes as `Conventions.md` says, and propose a change to it in Plannotator, making it only once approved, never as a side effect of other work.
-- Describe a plugin's behavior in its README.
+- Describe plugin behavior in the plugin's own documentation.
 
-## Commit
+## Back up the vault
 
-- Both machines keep a Git clone of the vault, and neither is special. After changing the vault, pull with rebase, stage all pending changes, not only your own, commit them with `personal_commit` and push to `origin` right away. Vault commits are the one exception to asking before a push, because the repository is the vault's backup.
-- Leave out files that another session or Obsidian changed in the last 15 minutes, because they may still be editing them. Commit your own finished edits right away.
-- Obsidian Sync brings the same edit to both clones. The rebase pull drops a change that upstream already has.
-- The pre-commit hook scans for secrets with gitleaks. Never bypass it. If it fails because `gitleaks` is missing from PATH, report that instead of committing.
+The private notes repository is the backup. Use the same procedure on either machine and over SSH. It is the only exception to task-owned staging and asking before a push.
+
+1. Verify the work tree and the private notes `origin`. Inspect work tree and index changes. Include finished changes, even those from another task, but exclude files changed by another session or Obsidian in the last 15 minutes. If you cannot tell whether a file is still in use, leave it out. An mtime is not proof of who edited it. Include your own finished changes without waiting.
+2. Fetch `origin` and check the tracking branch. If upstream has new commits, rebase before staging. Use `git pull --rebase --autostash` only if every pending tracked change can safely be stashed and reapplied and the index contains no changes you need to preserve separately. If an active or uncertain file would be affected, or an existing conflict makes synchronization unsafe, leave the pending edits alone and report what blocked the backup. Do not reset or force-push. If upstream is already contained in the current branch, no rebase is needed.
+3. Stage eligible paths explicitly and inspect the staged diff. Do not commit if the index still includes a protected change. Use `personal_commit` with the absolute vault repo path and leave the secret-scanning hook enabled. If gitleaks is unavailable or the hook refuses the commit, report the cause instead of bypassing it.
+4. Push the backed-up branch to the private `origin` promptly without a separate request. Do not push tags or another remote. If the push is rejected, synchronize safely before retrying. If there are checks, follow the normal post-push rule.

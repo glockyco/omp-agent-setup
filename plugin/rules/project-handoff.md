@@ -1,13 +1,10 @@
 ---
 alwaysApply: true
-description: Keep the handoffs of papers, projects, supervisions, talks and topics current across sessions.
+description: Read and update the notes vault's item handoffs when work starts, switches or ends.
 ---
 
 # Project handoff
 
-The `notes` vault has a note for each paper, project, supervision, talk and topic, which it calls items. An item note lists its repositories under `links`, and its `Resume here:` line says how to pick the work up. The steps are tasks in the note, and decisions that last are under its Notes heading.
-
-- When a session works on an item, link the session to it with the `workbench` tool, which returns the item's note with its `Resume here:` line, steps, waiting follow-ups and repository work. A session that starts in an item's repository is linked already and receives that handoff with its first prompt. Link again when the work moves to another item. Without the tool, find the note whose `links` contain the repository's URL, reaching the vault as the `notes` skill says, and read the note before you start.
-- Before you finish such a session, rewrite the item's `Resume here:` line and put each fact it leaves out where `Conventions.md` says under Item notes.
-- Change and commit the vault as the `notes` skill describes.
+- Before working on a vault item, including an event, read its handoff. Workbench links the main session automatically only when exactly one item lists the repository. Use that link when present, resolve multiple matches before linking, and use the `workbench` tool for manual linking. As a subagent, ask the main session to link. Without Workbench, match the repository URL against the item's `links`.
+- Before switching items or ending work, rewrite the previous item's `Resume here:` so the next session can pick up the work. Follow Item notes in `Conventions.md` for the facts that belong elsewhere, and `skill://notes` for vault access and backup.
 - Skip the handoff when no note exists for the work. A search that fails, or that finds nothing in the whole vault, is not a missing note: reach the vault another way, or say that the handoff could not be read.
