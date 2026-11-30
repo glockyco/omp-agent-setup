@@ -1,4 +1,6 @@
 import base64
+import email.message
+import mailbox
 import importlib.util
 import io
 import json
@@ -184,38 +186,24 @@ class Outlook(unittest.TestCase):
         payload = re.match(r"\$Request = '([^']*)'", program).group(1)
         return json.loads(base64.b64decode(payload))
 
-    def test_local_search_prefixes_ids_and_passes_the_query(self):
+    def test_search_prefixes_ids_and_passes_the_query(self):
         record = []
-        backend = mail.OutlookBackend({}, self.answer({"result": [{**summary("x", "E1", "2026-11-19T10:50:10"), "id": "E1"}]}, record), windows=True)
+        backend = mail.OutlookBackend({}, self.answer({"result": [{**summary("x", "E1", "2026-11-19T10:50:10"), "id": "E1"}]}, record))
         found = backend.search({"text": "trailing spaces", "from": "Mario", "includeService": True})
         self.assertEqual(found[0]["id"], "scch:E1")
         self.assertEqual(record[0][0], "powershell")
         self.assertEqual(self.request_of(record[0]), {"op": "search", "text": "trailing spaces", "from": "Mario"})
 
-    def test_other_hosts_run_the_script_on_korolev_over_ssh(self):
-        record = []
-        backend = mail.OutlookBackend({"scchSshHost": "korolev"}, self.answer({"result": []}, record), windows=False)
-        backend.search({"text": "x"})
-        self.assertEqual(record[0][:5], ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={mail.SSH_TIMEOUT}"])
-        self.assertEqual(record[0][5], "korolev")
-        self.assertEqual(self.request_of([record[0][6]])["op"], "search")
-
-    def test_no_outlook_and_no_ssh_host_is_unreachable(self):
-        backend = mail.OutlookBackend({}, self.answer({"result": []}, []), windows=False)
-        with self.assertRaises(mail.Unreachable):
-            backend.search({"text": "x"})
-
     def test_a_timeout_is_unreachable(self):
         def runner(command, timeout):
             raise subprocess.TimeoutExpired(command, timeout)
-        backend = mail.OutlookBackend({"scchSshHost": "korolev"}, runner, windows=False)
         with self.assertRaises(mail.Unreachable) as caught:
-            backend.search({"text": "x"})
+            mail.OutlookBackend({}, runner).search({"text": "x"})
         self.assertIn("did not answer", str(caught.exception))
 
     def test_a_reply_draft_passes_the_native_id(self):
         record = []
-        backend = mail.OutlookBackend({}, self.answer({"result": {"id": "D1", "subject": "Re: x", "to": "Mario", "cc": ""}}, record), windows=True)
+        backend = mail.OutlookBackend({}, self.answer({"result": {"id": "D1", "subject": "Re: x", "to": "Mario", "cc": ""}}, record))
         saved = backend.draft({"replyTo": "scch:E1", "replyAll": True, "body": "Thanks"})
         self.assertEqual(saved["id"], "scch:D1")
         self.assertEqual(self.request_of(record[0]), {"op": "draft", "body": "Thanks", "replyAll": True, "replyTo": "E1"})
@@ -224,6 +212,67 @@ class Outlook(unittest.TestCase):
         script = (PLUGIN_ROOT / "mail" / "outlook.ps1").read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"\.Send\s*\(", script, re.IGNORECASE))
         self.assertNotIn("SendUsingAccount", script)
+
+
+THREAD = [
+    ("INBOX", "<a1@x>", "", "Johann Glock <johann@scch.at>", "Brian <brian@andritz.com>", "Tue, 19 Nov 2026 09:12:03 +0100",
+     "New AQUA version on GitHub", "I also came across a few issues with the HDB API."),
+    ("INBOX.sbd/Projects.sbd/ANITA", "<a2@x>", "<a1@x>", "Brian <brian@andritz.com>", "Johann Glock <johann@scch.at>",
+     "Thu, 20 Nov 2026 07:43:47 +0100", "RE: New AQUA version on GitHub",
+     "I will address these issues ASAP.\n________________________________\nFrom: Johann Glock\nSent: Tuesday\nI also came across"),
+    ("Sent Items", "<b1@x>", "", "Johann Glock <johann@scch.at>", "Hubert <hubert@scch.at>", "Thu, 27 Nov 2026 10:34:41 +0100",
+     "Vorschlag f\u00fcr den Text", "Hallo Hubert"),
+]
+
+
+class Thunderbird(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
+        (self.root / "profiles.ini").write_text("[Profile0]\nName=default\nIsRelative=1\nPath=Profiles/abc.default\nDefault=1\n")
+        account = self.root / "Profiles" / "abc.default" / "ImapMail" / mail.SCCH_IMAP_HOST
+        for folder, mid, references, sender, to, date, subject, body in THREAD:
+            path = account / folder
+            path.parent.mkdir(parents=True, exist_ok=True)
+            box = mailbox.mbox(path)
+            message = email.message.EmailMessage()
+            message["Message-ID"], message["From"], message["To"] = mid, sender, to
+            message["Date"], message["Subject"] = date, subject
+            if references:
+                message["References"] = references
+            message.set_content(body)
+            box.add(message)
+            box.flush()
+            box.close()
+            (path.parent / (path.name + ".msf")).write_text("index")
+        self.backend = mail.ThunderbirdBackend({}, root=self.root)
+
+    def test_search_covers_every_folder_with_its_name(self):
+        found = self.backend.search({"text": "ASAP"})
+        self.assertEqual([(m["folder"], m["subject"]) for m in found], [("INBOX/Projects/ANITA", "RE: New AQUA version on GitHub")])
+        self.assertEqual(found[0]["id"], "scch:mid:a2@x")
+
+    def test_search_filters_by_sender_and_date(self):
+        found = self.backend.search({"from": "johann", "since": "2026-11-20"})
+        self.assertEqual([m["subject"] for m in found], ["Vorschlag f\u00fcr den Text"])
+
+    def test_thread_collects_the_conversation_across_folders(self):
+        text, _ = call(mail.Server({"scch": self.backend}), "thread", {"id": "scch:mid:a1@x"})
+        self.assertLess(text.index("New AQUA version on GitHub"), text.index("I will address these issues ASAP."))
+        self.assertNotIn("Hallo Hubert", text)
+
+    def test_search_says_how_current_the_copy_is(self):
+        text, _ = call(mail.Server({"scch": self.backend}), "search", {"text": "Hubert"})
+        self.assertIn("Thunderbird's copy of the SCCH mailbox was last updated", text)
+
+    def test_drafts_point_to_korolev(self):
+        text, failed = call(mail.Server({"scch": self.backend}), "draft", {"to": "x@y", "subject": "s", "body": "b"})
+        self.assertTrue(failed)
+        self.assertIn("Korolev", text)
+
+    def test_no_copy_is_unreachable(self):
+        with self.assertRaises(mail.Unreachable):
+            mail.ThunderbirdBackend({}, root=self.root / "missing").search({"text": "x"})
 
 
 class Fastmail(unittest.TestCase):

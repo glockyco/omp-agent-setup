@@ -2,18 +2,22 @@
 """Local MCP server that lets agents search, read and draft mail, and never send it.
 
 Backends:
-  scch      classic Outlook on Korolev through COM, run by outlook.ps1, locally on Windows
-            and over SSH elsewhere
+  scch      on Windows, classic Outlook through COM, run by outlook.ps1. Elsewhere,
+            Thunderbird's local copy of the SCCH mailbox, read only.
   fastmail  Fastmail over JMAP with a token that may only read mail: private mail, the
             accounts Fastmail fetches and the imported AAU mailbox
 
 Configuration, all optional: ~/.config/omp-mail/config.json (or OMP_MAIL_CONFIG) with
-fastmailTokenFile, serviceAddresses and scchSshHost.
+fastmailTokenFile, serviceAddresses and thunderbirdProfile.
 """
 
 import base64
 from collections.abc import Callable
+import configparser
 import datetime
+import email
+import email.header
+import email.utils
 import fnmatch
 from html.parser import HTMLParser
 import json
@@ -33,7 +37,7 @@ SESSION_URL = "https://api.fastmail.com/jmap/session"
 JMAP_CORE = "urn:ietf:params:jmap:core"
 JMAP_MAIL = "urn:ietf:params:jmap:mail"
 BODY_LIMIT = 20000
-SSH_TIMEOUT = 20
+SCCH_IMAP_HOST = "outlook.office365.com"
 LOCAL_TIMEOUT = 60
 ROUTES = {
     "scch": "Outlook on the web still has SCCH mail: https://outlook.cloud.microsoft/mail/",
@@ -118,24 +122,16 @@ def run_process(command: list[str], timeout: int) -> subprocess.CompletedProcess
 class OutlookBackend:
     name = "scch"
 
-    def __init__(self, config: dict, runner: Runner = run_process, windows: bool = sys.platform == "win32"):
-        self.host = config.get("scchSshHost")
+    def __init__(self, config: dict, runner: Runner = run_process):
         self.runner = runner
-        self.windows = windows
         self.script = (HERE / "outlook.ps1").read_text(encoding="utf-8")
 
     def call(self, request: dict):
         payload = base64.b64encode(json.dumps(request).encode("utf-8")).decode("ascii")
         program = f"$Request = '{payload}'\n{self.script}"
         encoded = base64.b64encode(program.encode("utf-16-le")).decode("ascii")
-        powershell = ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
-        if self.windows:
-            command, timeout, where = powershell, LOCAL_TIMEOUT, "classic Outlook on this computer"
-        elif self.host:
-            command = ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={SSH_TIMEOUT}", self.host, " ".join(powershell)]
-            timeout, where = SSH_TIMEOUT + LOCAL_TIMEOUT, f"Korolev over SSH ({self.host})"
-        else:
-            raise Unreachable("this computer has no Outlook and no SSH host for Korolev (scchSshHost in the configuration)")
+        command = ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
+        timeout, where = LOCAL_TIMEOUT, "classic Outlook on this computer"
         try:
             done = self.runner(command, timeout)
         except subprocess.TimeoutExpired:
@@ -176,6 +172,187 @@ class OutlookBackend:
                 raise MailError("a reply draft needs the id of an SCCH mail")
             request["replyTo"] = native
         return self.mail(self.call(request))
+
+
+# --- scch elsewhere: Thunderbird's local copy -----------------------------------------------
+
+def read_mbox(path: Path):
+    """Yields each mail of an mbox file without opening it for writing, because Thunderbird owns it."""
+    lines: list[bytes] = []
+    with path.open("rb") as handle:
+        for line in handle:
+            if line.startswith(b"From ") and lines:
+                yield b"".join(lines)
+                lines = []
+            elif not line.startswith(b"From "):
+                # mbox escapes a body line that starts with "From " as ">From ".
+                lines.append(line[1:] if line.startswith(b">From ") else line)
+    if lines:
+        yield b"".join(lines)
+
+
+def thunderbird_root() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Thunderbird"
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA", "")) / "Thunderbird"
+    return Path.home() / ".thunderbird"
+
+
+def thunderbird_profiles(root: Path) -> list[Path]:
+    """Every profile that profiles.ini names, the default one first."""
+    parser = configparser.ConfigParser()
+    if not parser.read(root / "profiles.ini", encoding="utf-8"):
+        return []
+    found = []
+    for section in parser.sections():
+        if not section.startswith("Profile") or "Path" not in parser[section]:
+            continue
+        entry = parser[section]
+        path = root / entry["Path"] if entry.get("IsRelative", "1") == "1" else Path(entry["Path"])
+        found.insert(0 if entry.get("Default") == "1" else len(found), path)
+    return found
+
+
+def header(message, name: str) -> str:
+    value = message.get(name)
+    if value is None:
+        return ""
+    return str(email.header.make_header(email.header.decode_header(str(value)))).strip()
+
+
+def message_text(message) -> tuple[str, list[str]]:
+    plain, markup, attachments = [], [], []
+    for part in message.walk():
+        if part.is_multipart():
+            continue
+        name = part.get_filename()
+        if name or part.get_content_disposition() == "attachment":
+            attachments.append(name or "(unnamed)")
+            continue
+        payload = part.get_payload(decode=True) or b""
+        text = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+        if part.get_content_type() == "text/plain":
+            plain.append(text)
+        elif part.get_content_type() == "text/html":
+            markup.append(html_text(text))
+    return "\n".join(plain or markup), attachments
+
+
+class ThunderbirdBackend:
+    """Reads the copy of the SCCH mailbox that Thunderbird keeps offline. It can't write."""
+
+    name = "scch"
+
+    def __init__(self, config: dict, root: Path | None = None):
+        self.profile = config.get("thunderbirdProfile")
+        self.root = root or thunderbird_root()
+
+    def account(self) -> Path:
+        profiles = [Path(os.path.expanduser(self.profile))] if self.profile else thunderbird_profiles(self.root)
+        for profile in profiles:
+            folder = profile / "ImapMail" / SCCH_IMAP_HOST
+            if folder.is_dir():
+                return folder
+        raise Unreachable(f"Thunderbird has no copy of the SCCH mailbox ({SCCH_IMAP_HOST}) in {self.root}")
+
+    def folders(self) -> list[tuple[str, Path]]:
+        account = self.account()
+        found = []
+        for path in sorted(account.rglob("*")):
+            if path.is_file() and not path.suffix and path.stat().st_size:
+                relative = path.relative_to(account)
+                name = "/".join(part.removesuffix(".sbd") for part in relative.parts)
+                found.append((name, path))
+        return found
+
+    def messages(self):
+        for name, path in self.folders():
+            for raw in read_mbox(path):
+                yield name, email.message_from_bytes(raw)
+
+    def summary(self, folder: str, message) -> dict:
+        sender = email.utils.parseaddr(header(message, "From"))
+        try:
+            date = email.utils.parsedate_to_datetime(header(message, "Date")).isoformat()
+        except (TypeError, ValueError):
+            date = ""
+        return {
+            "id": "scch:mid:" + header(message, "Message-ID").strip("<>"),
+            "folder": folder,
+            "date": date,
+            "from": sender[0] or sender[1],
+            "fromAddress": sender[1],
+            "to": header(message, "To"),
+            "cc": header(message, "Cc"),
+            "subject": header(message, "Subject"),
+        }
+
+    def mail(self, folder: str, message) -> dict:
+        body, attachments = message_text(message)
+        found = self.summary(folder, message)
+        found.update(body=body[:BODY_LIMIT], truncated=len(body) > BODY_LIMIT, attachments=attachments)
+        return found
+
+    def search(self, query: dict) -> list[dict]:
+        words = [w.lower() for w in (query.get("text") or "").split()]
+        since = moment({"date": query["since"]}) if query.get("since") else None
+        until = moment({"date": query["until"]}) if query.get("until") else None
+        found = []
+        for folder, message in self.messages():
+            if query.get("from") and query["from"].lower() not in header(message, "From").lower():
+                continue
+            recipients = (header(message, "To") + " " + header(message, "Cc")).lower()
+            if query.get("to") and query["to"].lower() not in recipients:
+                continue
+            summary = self.summary(folder, message)
+            when = moment(summary)
+            if (since and when < since) or (until and when >= until):
+                continue
+            if words:
+                text = (summary["subject"] + "\n" + message_text(message)[0]).lower()
+                if not all(w in text for w in words):
+                    continue
+            found.append(summary)
+        found.sort(key=moment, reverse=True)
+        return found[: int(query.get("limit") or 20)]
+
+    def find(self, native: str):
+        wanted = native.removeprefix("mid:")
+        for folder, message in self.messages():
+            if header(message, "Message-ID").strip("<>") == wanted:
+                return folder, message
+        raise MailError(f"no mail with Message-ID {wanted} in Thunderbird's copy")
+
+    def read(self, native: str) -> dict:
+        return self.mail(*self.find(native))
+
+    def thread(self, native: str) -> list[dict]:
+        folder, first = self.find(native)
+        ids = {native.removeprefix("mid:")}
+        ids.update(i.strip("<>") for i in header(first, "References").split())
+        members, changed = {}, True
+        # A conversation is every mail whose own id or references meet the ids found so far.
+        while changed:
+            changed = False
+            for name, message in self.messages():
+                own = header(message, "Message-ID").strip("<>")
+                related = {i.strip("<>") for i in (header(message, "References") + " " + header(message, "In-Reply-To")).split()}
+                if own not in members and (own in ids or related & ids):
+                    members[own] = self.mail(name, message)
+                    if not ({own} | related) <= ids:
+                        ids |= {own} | related
+                        changed = True
+        return sorted(members.values(), key=moment)
+
+    def draft(self, args: dict) -> dict:
+        raise MailError("drafts of SCCH mail can only be saved on Korolev, where Outlook runs. On this computer the SCCH mailbox is Thunderbird's read-only copy.")
+
+    def freshness(self) -> str:
+        """Thunderbird updates its copy only while it runs, so agents need to know how old it is."""
+        written = max(path.stat().st_mtime for _, path in self.folders())
+        stamp = datetime.datetime.fromtimestamp(written).astimezone().isoformat(timespec="minutes")
+        return f"scch: Thunderbird's copy of the SCCH mailbox was last updated {stamp}"
 
 
 # --- fastmail: JMAP -------------------------------------------------------------------------
@@ -490,6 +667,8 @@ class Server:
                 failed += 1
                 continue
             found_all.extend(found)
+            if hasattr(self.backend(name), "freshness"):
+                notes.append(self.backend(name).freshness())
             if name == "fastmail" and not self.backend(name).service:
                 notes.append("fastmail: no serviceAddresses are configured, so service mail is not left out")
         mails = sorted(found_all, key=moment, reverse=True)
@@ -601,7 +780,8 @@ def serve(server: Server, stdin=None, stdout=None) -> None:
 
 def main() -> int:
     config = load_config()
-    serve(Server({"scch": OutlookBackend(config), "fastmail": FastmailBackend(config)}))
+    scch = OutlookBackend(config) if sys.platform == "win32" else ThunderbirdBackend(config)
+    serve(Server({"scch": scch, "fastmail": FastmailBackend(config)}))
     return 0
 
 
