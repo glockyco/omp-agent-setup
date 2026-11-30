@@ -4,9 +4,18 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	ExtensionContext,
+	ExtensionToolDefinition,
+} from "@oh-my-pi/pi-coding-agent";
 import type * as VaultModule from "../plugin/extensions/vault.ts";
-import type { CommandResult, Keystore, ProcessRunner } from "../plugin/extensions/vault.ts";
+import type {
+	CommandResult,
+	Keystore,
+	ProcessRunner,
+	VaultDeps,
+} from "../plugin/extensions/vault.ts";
 
 // PERSONAL_PLUGIN_DIR selects an installed release at run time, so the module
 // path cannot be static; the default is the source payload.
@@ -48,6 +57,7 @@ const ITEMS = [
 interface BwOptions {
 	/** Two-step methods the account has, by bw provider id, with the code each accepts. */
 	twoFactor?: Record<string, string>;
+	invalidCodeError?: string;
 	newDevice?: boolean;
 	unlockError?: string;
 	/** An entry that the server holds and the local copy gets with the second sync. */
@@ -59,14 +69,19 @@ interface BwOptions {
 /** A stub `bw` keyed by data directory, close enough to the real CLI's status machine. */
 function fakeBw(options: BwOptions = {}) {
 	const accounts = new Map<string, { loggedIn: boolean; key?: string; server?: string }>();
-	const calls: Array<{ args: string[]; env: Record<string, string | undefined> }> = [];
+	const calls: Array<{
+		args: string[];
+		env: Record<string, string | undefined>;
+		twoStep: boolean;
+	}> = [];
+	let emailed = false;
 	let syncs = 0;
 	const ok = (stdout = ""): CommandResult => ({ exitCode: 0, stdout, stderr: "" });
 	const fail = (message: string): CommandResult => ({ exitCode: 1, stdout: "", stderr: message });
-	const run: ProcessRunner = async (command, { env }) => {
+	const run: ProcessRunner = async (command, { env, twoStep }) => {
 		const [binary, ...args] = command;
 		if (binary !== "bw") throw new Error(`unexpected command ${binary}`);
-		calls.push({ args, env });
+		calls.push({ args, env, twoStep: twoStep !== undefined });
 		const directory = env.BITWARDENCLI_APPDATA_DIR ?? "";
 		const account = accounts.get(directory) ?? { loggedIn: false };
 		accounts.set(directory, account);
@@ -111,15 +126,18 @@ function fakeBw(options: BwOptions = {}) {
 					return fail("Username or password is incorrect.");
 				if (options.twoFactor) {
 					const method = flag("--method");
-					const code = flag("--code");
+					if (args.includes("--code")) throw new Error("two-step codes must not be in argv");
 					if (method === undefined) return fail("Code is required.");
 					const expected = options.twoFactor[method];
 					if (expected === undefined) return fail("Invalid two-step login method.");
-					// Asking for the email method without a code sends the email.
-					if (code === undefined) return fail("Code is required.");
-					if (code !== expected) return fail("Two-step token is invalid. Try again.");
+					if (!twoStep || env.BW_NOINTERACTION !== undefined)
+						return fail("The code prompt was not enabled.");
+					if (method === "1") emailed = true;
+					const code = await twoStep.code();
+					if (code !== expected)
+						return fail(options.invalidCodeError ?? "Two-step token is invalid. Try again.");
 				}
-				if (options.newDevice) return fail("Code is required.");
+				if (options.newDevice) return { ...fail("Code is required."), deviceVerification: true };
 				account.loggedIn = true;
 				return ok(newKey());
 		}
@@ -137,7 +155,14 @@ function fakeBw(options: BwOptions = {}) {
 		if (!item) return fail("Not found.");
 		return ok(args[1] === "totp" ? "123456" : JSON.stringify(item));
 	};
-	return { run, calls, accounts };
+	return {
+		run,
+		calls,
+		accounts,
+		get emailed() {
+			return emailed;
+		},
+	};
 }
 
 function memoryKeystore(): Keystore & { data: Map<string, string> } {
@@ -182,10 +207,8 @@ function scriptedContext(answers: Array<string | undefined>, hasUI = true) {
 
 type Handler = (event: Record<string, unknown>, ctx?: ExtensionContext) => unknown;
 
-function load(deps: { home: string; run: ProcessRunner; keystore: Keystore; now: () => Date }) {
-	let tool:
-		| { execute: (...args: unknown[]) => Promise<{ content: Array<{ text: string }> }> }
-		| undefined;
+function load(deps: VaultDeps) {
+	let tool: ExtensionToolDefinition | undefined;
 	const handlers = new Map<string, Handler>();
 	const schema = (value: Record<string, unknown>): Record<string, unknown> => ({
 		...value,
@@ -205,14 +228,17 @@ function load(deps: { home: string; run: ProcessRunner; keystore: Keystore; now:
 	} as unknown as ExtensionAPI);
 	if (!tool) throw new Error("vault tool not registered");
 	const registered = tool;
-	const call = async (params: Record<string, unknown>, ctx: ExtensionContext) =>
-		(await registered.execute("call", params, undefined, undefined, ctx)).content[0]?.text ?? "";
+	const call = async (
+		params: Record<string, unknown>,
+		ctx: ExtensionContext,
+		signal?: AbortSignal,
+	) => (await registered.execute("call", params, signal, undefined, ctx)).content[0]?.text ?? "";
 	const hook = (event: string) => {
 		const handler = handlers.get(event);
 		if (!handler) throw new Error(`no ${event} handler`);
 		return handler;
 	};
-	return { call, hook };
+	return { call, hook, description: registered.description };
 }
 
 let home: string;
@@ -304,15 +330,27 @@ describe("login and unlock", () => {
 	const YUBIKEY_CODE = "cccccbhkevrjkrtlfngujrrnkgjrtlkhbeiguetefhec";
 
 	test("one masked prompt takes a YubiKey touch or an authenticator code", async () => {
-		for (const [methods, code] of [
-			[{ "3": YUBIKEY_CODE }, YUBIKEY_CODE],
-			[{ "0": "246810" }, "246810"],
+		for (const [method, code] of [
+			["3", YUBIKEY_CODE],
+			["0", "246810"],
 		] as const) {
-			const { call } = setup({ twoFactor: methods });
+			const { bw, call } = setup({ twoFactor: { [method]: code } });
 			const { ctx, prompts } = scriptedContext(["me@scch.at", MASTER, code]);
 			await call({ action: "search", vault: "scch", query: "" }, ctx);
 			expect(prompts.map(prompt => prompt.kind)).toEqual(["input", "input", "input"]);
 			expect(prompts.at(-1)?.secret).toBe(true);
+			const attempts = bw.calls.filter(entry => entry.args[0] === "login");
+			expect(attempts.map(entry => [entry.twoStep, entry.env.BW_NOINTERACTION])).toEqual([
+				[false, "true"],
+				[true, undefined],
+			]);
+			expect(attempts[1]?.args.slice(-2)).toEqual(["--method", method]);
+			for (const { args, env } of attempts) {
+				expect(args.join(" ")).not.toContain(code);
+				expect(args).not.toContain("--code");
+				expect(Object.values(env)).not.toContain(code);
+				expect(env.VAULT_MASTER_PASSWORD).toBe(MASTER);
+			}
 			clearRegistry();
 			rmSync(home, { recursive: true, force: true });
 		}
@@ -321,11 +359,19 @@ describe("login and unlock", () => {
 	test("an empty code requests one by email and asks for it", async () => {
 		const { bw, call } = setup({ twoFactor: { "1": "135791" } });
 		const { ctx, prompts } = scriptedContext(["me@scch.at", MASTER, "", "135791"]);
+		const input = ctx.ui.input;
+		ctx.ui.input = async (title, placeholder, options) => {
+			if (title.startsWith("Code from the email")) expect(bw.emailed).toBe(true);
+			return input?.(title, placeholder, options);
+		};
 		await call({ action: "search", vault: "scch", query: "" }, ctx);
-		expect(prompts).toHaveLength(4);
-		expect(
-			bw.calls.some(entry => entry.args.includes("--method") && !entry.args.includes("--code")),
-		).toBe(true);
+		expect(prompts.map(prompt => prompt.secret)).toEqual([false, true, true, true]);
+		const attempts = bw.calls.filter(entry => entry.args[0] === "login");
+		expect(attempts).toHaveLength(2);
+		expect(attempts[1]?.args.slice(-2)).toEqual(["--method", "1"]);
+		expect(attempts[1]?.twoStep).toBe(true);
+		expect(attempts[1]?.env.BW_NOINTERACTION).toBeUndefined();
+		expect(JSON.stringify(attempts.map(entry => entry.args))).not.toMatch(/135791|--code/u);
 	});
 
 	test("a wrong or unavailable code fails with the reason instead of asking for an API key", async () => {
@@ -336,11 +382,12 @@ describe("login and unlock", () => {
 			["cccccbhkevrjkrtlfngujrrnkgjrtlkhbeiguetefhed", /Two-step token is invalid/],
 		] as const;
 		for (const [code, reason] of cases) {
-			const { call } = setup({ twoFactor: { "3": YUBIKEY_CODE } });
+			const { call, bw } = setup({ twoFactor: { "3": YUBIKEY_CODE } });
 			const { ctx, prompts } = scriptedContext(["me@scch.at", MASTER, code]);
 			await expect(call({ action: "search", vault: "scch", query: "" }, ctx)).rejects.toThrow(reason);
 			expect(prompts).toHaveLength(3);
 			expect(prompts.some(prompt => prompt.title.includes("API key"))).toBe(false);
+			expect(bw.calls.filter(entry => entry.args[0] === "login")).toHaveLength(2);
 		}
 	});
 
@@ -368,18 +415,17 @@ describe("login and unlock", () => {
 	});
 
 	test("an expired two-step code requests fresh private input, not API credentials", async () => {
-		const bw = fakeBw({ twoFactor: { "0": "246810" } });
-		const run: ProcessRunner = (command, options) =>
-			command.includes("--code")
-				? Promise.resolve({ exitCode: 1, stdout: "", stderr: "The code has expired." })
-				: bw.run(command, options);
-		const { call } = load({ home, run, keystore: memoryKeystore(), now: () => clock });
-		const { ctx, prompts } = scriptedContext(["me@scch.at", MASTER, "246810"]);
+		const { bw, call } = setup({
+			twoFactor: { "0": "246810" },
+			invalidCodeError: "The code has expired.",
+		});
+		const { ctx, prompts } = scriptedContext(["me@scch.at", MASTER, "000000"]);
 		await expect(call({ action: "search", vault: "scch" }, ctx)).rejects.toThrow(
 			/two-step code was rejected or expired.*Retry this vault call.*fresh code/,
 		);
 		expect(prompts).toHaveLength(3);
 		expect(prompts.some(prompt => prompt.title.includes("API key"))).toBe(false);
+		expect(bw.calls.filter(entry => entry.args[0] === "login")).toHaveLength(2);
 	});
 
 	test("falls back to the personal API key for new-device verification and reuses the password", async () => {
@@ -392,9 +438,17 @@ describe("login and unlock", () => {
 			"client-secret",
 		]);
 		await call({ action: "search", vault: "scch", query: "" }, ctx);
-		expect(prompts).toHaveLength(5);
-		expect(bw.calls.some(entry => entry.args[0] === "unlock")).toBe(true);
-		for (const entry of bw.calls) expect(entry.args.join(" ")).not.toContain("client-secret");
+		expect(prompts.map(prompt => prompt.secret)).toEqual([false, true, true, false, true]);
+		const logins = bw.calls.filter(entry => entry.args[0] === "login");
+		expect(logins).toHaveLength(3);
+		expect(logins[2]?.args).toEqual(["login", "--apikey"]);
+		expect(logins[2]?.env.BW_CLIENTSECRET).toBe("client-secret");
+		expect(logins[2]?.env.BW_NOINTERACTION).toBe("true");
+		expect(bw.calls.find(entry => entry.args[0] === "unlock")?.env.VAULT_MASTER_PASSWORD).toBe(
+			MASTER,
+		);
+		for (const entry of bw.calls)
+			expect(entry.args.join(" ")).not.toMatch(/client-secret|246810|--code/u);
 	});
 
 	test("a private vault asks for its server once and remembers it", async () => {
@@ -408,12 +462,21 @@ describe("login and unlock", () => {
 		expect(profiles).toEqual({ private: "https://vault.bitwarden.eu" });
 	});
 
-	test("without an interactive UI a locked vault fails instead of asking in chat", async () => {
-		const { call } = setup();
-		const { ctx } = scriptedContext([], false);
-		await expect(call({ action: "search", vault: "scch", query: "" }, ctx)).rejects.toThrow(
-			/interactive OMP session/,
+	test("a headless session with approval still needs the main session to unlock again", async () => {
+		const { bw, call, deps } = setup();
+		await call(
+			{ ...deliver, field: "password" },
+			scriptedContext(["me@scch.at", MASTER, "Allow always"]).ctx,
 		);
+		await call({ action: "lock", vault: "scch" }, scriptedContext([]).ctx);
+		const { ctx, prompts } = scriptedContext([], false);
+		const child = load(deps);
+		const before = bw.calls.length;
+		await expect(child.call({ ...deliver, field: "password" }, ctx)).rejects.toThrow(
+			/locked.*needs an interactive OMP session.*main session.*only the vault, item, field and purpose/,
+		);
+		expect(prompts).toEqual([]);
+		expect(bw.calls.slice(before).map(entry => entry.args)).toEqual([["status"]]);
 	});
 
 	test("a cancelled private prompt can be requested again without sending credentials in chat", async () => {
@@ -502,6 +565,13 @@ describe("delivery", () => {
 			for (const secret of [PASSWORD, "tok_canary_9f8e7d", "multi\nline"])
 				expect(result).not.toContain(secret);
 			expect(result).toContain("If the path is missing or expired, call file again");
+			expect(result).toContain(
+				"The file and its index are private same-user files, not keystore entries",
+			);
+			expect(result).toContain("The unlock expires at local midnight");
+			expect(result).toContain(
+				"Expired files are removed on a later session start or vault access, or immediately with lock",
+			);
 			if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
 		}
 	});
@@ -511,8 +581,58 @@ describe("delivery", () => {
 		expect(() => formatValue("a", "dotenv", "BAD NAME")).toThrow(/variable name/);
 	});
 
+	test("an unlocked headless session receives its own path only with a saved approval", async () => {
+		const { call, bw, deps } = await unlocked();
+		const main = await call({ ...deliver, field: "password" }, scriptedContext(["Allow once"]).ctx);
+		const child = load(deps);
+		const headless = scriptedContext([], false);
+		const before = bw.calls.length;
+		await expect(child.call({ ...deliver, field: "password" }, headless.ctx)).rejects.toThrow(
+			/needs an interactive OMP session.*main session only the vault, item, field and purpose/,
+		);
+		expect(bw.calls.slice(before).some(entry => entry.args[0] === "get")).toBe(false);
+		const approved = await call(
+			{ ...deliver, field: "password" },
+			scriptedContext(["Allow always"]).ctx,
+		);
+		const result = await child.call({ ...deliver, field: "password" }, headless.ctx);
+		const path = result.match(/is in (.+)\n/u)?.[1] ?? "";
+		expect(readFileSync(path, "utf8")).toBe(PASSWORD);
+		expect(result).not.toContain(PASSWORD);
+		expect(path).not.toBe(main.match(/is in (.+)\n/u)?.[1]);
+		expect(path).not.toBe(approved.match(/is in (.+)\n/u)?.[1]);
+		expect(headless.prompts).toEqual([]);
+	});
+
+	test("the registered description explains headless handoff and redaction and cleanup limits", () => {
+		const { description } = setup();
+		expect(description).toContain("Headless subagents can deliver entries marked 'Allow always'");
+		expect(description).toContain(
+			"If unlock or approval needs a dialog, send the main session only the vault, item, field and purpose",
+		);
+		expect(description).toContain(
+			"The main session runs vault itself and returns only the usable path or operation result, never the secret",
+		);
+		expect(description).toContain("Dialogs are not forwarded. Do not bypass denials.");
+		expect(description).toContain("registered literal values of at least six characters");
+		expect(description).toContain("tool results, model context and provider payload fields");
+		expect(description).toContain("block tool calls containing those values");
+		expect(description).toContain(
+			"do not cover usernames, shorter values, encoded forms, images or output outside the hooks",
+		);
+		expect(description).toContain(
+			"Unlock keys expire at local midnight and are cached in the OS keystore where supported",
+		);
+		expect(description).toContain(
+			"Delivery files and their index are private same-user files, not keystore entries",
+		);
+		expect(description).toContain(
+			"Expired files are removed at a later session start or vault access, not by a timer",
+		);
+	});
+
 	test("remembered deny refuses without fetching the entry, allow once asks again", async () => {
-		const { bw, call } = await unlocked();
+		const { bw, call, deps } = await unlocked();
 		await call({ ...deliver, field: "username" }, scriptedContext(["Allow once"]).ctx);
 		const again = scriptedContext(["Deny"]);
 		await expect(call({ ...deliver, field: "username" }, again.ctx)).rejects.toThrow(
@@ -521,8 +641,8 @@ describe("delivery", () => {
 		expect(again.prompts).toHaveLength(1);
 
 		const fetches = bw.calls.filter(entry => entry.args[1] === "item").length;
-		const third = scriptedContext([]);
-		await expect(call({ ...deliver, field: "username" }, third.ctx)).rejects.toThrow(
+		const third = scriptedContext([], false);
+		await expect(load(deps).call({ ...deliver, field: "username" }, third.ctx)).rejects.toThrow(
 			/denied for agents/,
 		);
 		expect(third.prompts).toHaveLength(0);
@@ -621,6 +741,29 @@ describe("errors and lifecycle", () => {
 		);
 		return harness;
 	}
+
+	test("expired delivery files stay idle until session startup removes them without calling bw", async () => {
+		const { call, deps, bw } = await unlocked();
+		const result = await call(
+			{ ...deliver, field: "password" },
+			scriptedContext(["Allow always"]).ctx,
+		);
+		const path = result.match(/is in (.+)\n/u)?.[1] ?? "";
+		const index = join(home, ".omp", "vault", "files", "scch", "index.json");
+		clock = new Date(nextMidnight(clock) + 1);
+		expect(existsSync(path)).toBe(true);
+		expect(existsSync(index)).toBe(true);
+		const before = bw.calls.length;
+		clearRegistry();
+		const later = load(deps);
+		await later.hook("session_start")({});
+		expect(existsSync(path)).toBe(false);
+		expect(existsSync(index)).toBe(false);
+		expect(bw.calls).toHaveLength(before);
+		expect(
+			later.hook("tool_result")({ content: [{ type: "text", text: PASSWORD }] }),
+		).toBeUndefined();
+	});
 
 	test("lock deletes the delivery files and forgets the unlock", async () => {
 		const { call, keystore } = await unlocked();
@@ -816,6 +959,149 @@ describe("host boundaries", () => {
 			{ env: { ...process.env }, stdin: "piped" },
 		);
 		expect(result).toEqual({ exitCode: 3, stdout: "piped", stderr: "" });
+	});
+
+	test("a child receives the code only after stderr prompts and echoed input stays out of diagnostics", async () => {
+		const code = "482719";
+		const bw = fakeBw({ twoFactor: { "0": code } });
+		const run: ProcessRunner = async (command, options) => {
+			if (!options.twoStep) return bw.run(command, options);
+			expect(command).not.toContain(code);
+			expect(command).not.toContain("--code");
+			const result = await runProcess(
+				[
+					process.execPath,
+					"-e",
+					`
+						let ready = false;
+						process.stdin.once("data", data => {
+							if (!ready) process.exit(9);
+							const answer = data.toString().trim();
+							process.stdout.write("stdout echo: " + answer + "\\n");
+							const decorated = answer.slice(0, 2) + "\\x1b[0m" + answer.slice(2);
+							process.stderr.write(answer + "\\nTwo-step token is invalid: " + decorated, () => process.exit(1));
+						});
+						process.stdout.write("Two-step login code: stdout is not a prompt\\n");
+						process.stderr.write("\\x1b[?25l? Two-step login ");
+						// Give the actual pipes a turn before emitting the rest of the prompt.
+						setTimeout(() => {
+							ready = true;
+							process.stderr.write("code: ");
+						}, 30);
+					`,
+				],
+				options,
+			);
+			expect(result.exitCode).toBe(1);
+			expect(result.stdout).toContain("stdout echo: [redacted]");
+			expect(result.stderr).toContain("Two-step token is invalid: [redacted]");
+			expect(JSON.stringify(result)).not.toContain(code);
+			return result;
+		};
+		const { call } = load({ home, run, keystore: memoryKeystore(), now: () => clock });
+		const error = await call(
+			{ action: "search", vault: "scch" },
+			scriptedContext(["me@scch.at", MASTER, code]).ctx,
+		).catch((error: Error) => error.message);
+		expect(error).toContain("The two-step code was rejected or expired");
+		expect(error).not.toContain(code);
+	});
+
+	test("the new-device prompt is reported to the caller without sending an answer to it", async () => {
+		const devicePrompt =
+			'console.error("? New device verification required. Enter OTP sent to login email:");';
+		for (const firstRequiresCode of [false, true]) {
+			let answers = 0;
+			const script = firstRequiresCode
+				? `process.stdin.once("data", () => { ${devicePrompt} }); console.error("? Two-step login code:");`
+				: devicePrompt;
+			const result = await runProcess([process.execPath, "-e", `process.stdin.resume(); ${script}`], {
+				env: { ...process.env },
+				twoStep: {
+					code: async () => {
+						answers++;
+						return "482719";
+					},
+				},
+			});
+			expect(result).toEqual({ exitCode: 1, stdout: "", stderr: "", deviceVerification: true });
+			expect(answers).toBe(firstRequiresCode ? 1 : 0);
+		}
+	});
+
+	test("an unexpected stdin prompt is rejected without requesting or sending a code", async () => {
+		let asked = false;
+		const result = runProcess(
+			[process.execPath, "-e", 'process.stderr.write("? Master password: "); process.stdin.resume()'],
+			{
+				env: { ...process.env },
+				twoStep: {
+					code: async () => {
+						asked = true;
+						return "482719";
+					},
+				},
+			},
+		);
+		await expect(result).rejects.toThrow(/did not accept the expected two-step prompt transport/);
+		expect(asked).toBe(false);
+	});
+
+	test("cancelling the email dialog stops the waiting child without another login", async () => {
+		const bw = fakeBw({ twoFactor: { "1": "135791" } });
+		let attempts = 0;
+		const run: ProcessRunner = (command, options) => {
+			if (command[1] === "login") attempts++;
+			return options.twoStep
+				? runProcess(
+						[
+							process.execPath,
+							"-e",
+							'process.stderr.write("? Two-step login code: "); process.stdin.resume()',
+						],
+						options,
+					)
+				: bw.run(command, options);
+		};
+		const { call } = load({ home, run, keystore: memoryKeystore(), now: () => clock });
+		const { ctx, prompts } = scriptedContext(["me@scch.at", MASTER, "", undefined]);
+		await expect(call({ action: "search", vault: "scch" }, ctx)).rejects.toThrow(
+			/private prompt was cancelled/,
+		);
+		expect(attempts).toBe(2);
+		expect(prompts.map(prompt => prompt.secret)).toEqual([false, true, true, true]);
+	});
+
+	test("the tool abort signal stops the child while it is waiting on the private email dialog", async () => {
+		const bw = fakeBw({ twoFactor: { "1": "135791" } });
+		const controller = new AbortController();
+		const run: ProcessRunner = (command, options) =>
+			options.twoStep
+				? runProcess(
+						[
+							process.execPath,
+							"-e",
+							'process.stderr.write("? Two-step login code: "); process.stdin.resume()',
+						],
+						options,
+					)
+				: bw.run(command, options);
+		const { call } = load({ home, run, keystore: memoryKeystore(), now: () => clock });
+		const { ctx } = scriptedContext(["me@scch.at", MASTER, ""]);
+		const input = ctx.ui.input;
+		const dialog = Promise.withResolvers<string | undefined>();
+		ctx.ui.input = async (title, placeholder, options) => {
+			if (!title.startsWith("Code from the email")) return input?.(title, placeholder, options);
+			controller.abort();
+			return dialog.promise;
+		};
+		try {
+			await expect(call({ action: "search", vault: "scch" }, ctx, controller.signal)).rejects.toThrow(
+				/Two-step login was cancelled/,
+			);
+		} finally {
+			dialog.resolve("135791");
+		}
 	});
 
 	test("the Windows and macOS keystores never put the stored data in process arguments", async () => {

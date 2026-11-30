@@ -74,7 +74,7 @@ Keep repository hooks authoritative and preview read-only. Do not add staging, p
 
 ### Vault
 
-No secret value may appear in the `vault` tool's arguments or results, and the extension never rewrites another tool's arguments to contain one, because OMP saves revised arguments in the session. Keep the redaction hooks synchronous plain string replacement without I/O, because OMP lets a request through when a hook throws or times out. Passwords, codes and keys reach `bw` through child-only environment variables, never through arguments or the conversation.
+Keep secrets out of `vault` arguments and results. Never inject a secret into another tool's arguments because OMP saves revised arguments. Keep redaction hooks synchronous and free of I/O. Bitwarden passwords and keys use the child environment. Send a two-step code only to the Bitwarden child on stdin after its prompt, never in process arguments, diagnostics or the conversation.
 
 ### Research evidence
 

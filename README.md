@@ -54,7 +54,9 @@ OMP manages the installed plugin cache and registry, authentication, sessions, a
 
 `personal_commit` verifies the work tree before previewing, creating or amending a local commit. Stage changes before committing. Use `personal_commit --help` for inputs and the [commit policy](plugin/skills/commit-policy/SKILL.md) for message and push rules.
 
-The `vault` tool gives agents secrets from Bitwarden vaults without the values entering the conversation. The `scch` vault is SCCH's Vaultwarden. Any other vault name asks for its server on first use. The agent searches entry names and asks for a field, and the tool writes the value to a private file under `~/.omp/vault/files/` and returns its path. The first use of each entry asks you to allow it always, once, or deny it. Login, two-step codes and unlock happen in masked OMP prompts. The unlock lasts until local midnight and is kept in Windows DPAPI or the macOS Keychain. Delivered values are replaced with `[vault:...]` labels in tool results and in everything sent to the model provider. Values inside images or encodings such as base64 are not recognized, and a tool that saves its own output before OMP's result hook runs can keep a value on disk. The extension does not sandbox same-user code, which can read the delivery files.
+Use `vault --help` to find Bitwarden entries, request a field and use its private delivery file without reading its value into the conversation. The main session unlocks the vault and handles new approvals using OMP dialogs. Headless subagents can use entries marked "Allow always" after unlock or send a non-secret request to the main session.
+
+The cached unlock expires at local midnight. Delivery files are removed when a later session starts or a vault call detects expiry, or when you lock the vault. No timer deletes them at midnight. Redaction covers registered literal values of at least six characters other than usernames in hooked text. It does not cover encoded values, images or output saved outside the hooks. Same-user code can read the delivery files.
 
 ## Validate OpenSpec in another repository
 
