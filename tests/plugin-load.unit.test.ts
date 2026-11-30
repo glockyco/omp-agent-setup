@@ -70,6 +70,7 @@ describe("packaged plugin", () => {
 		expect(readdirSync(join(pluginRoot, "rules")).sort()).toEqual([
 			"compare-options.md",
 			"documentation.md",
+			"mail.md",
 			"personal-policy.md",
 			"plain-prose.md",
 			"project-handoff.md",

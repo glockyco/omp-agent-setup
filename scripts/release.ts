@@ -47,6 +47,7 @@ export const RULES = [
 	"rules/documentation.md",
 	"rules/project-handoff.md",
 	"rules/compare-options.md",
+	"rules/mail.md",
 ];
 export const LSP_CONFIG = "./lsp/lsp.json";
 /** Entries that belong to development, never to the installed payload. */
