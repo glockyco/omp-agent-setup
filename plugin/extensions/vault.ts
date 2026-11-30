@@ -2,17 +2,24 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 
 export interface CommandResult {
 	exitCode: number;
 	stdout: string;
 	stderr: string;
+	deviceVerification?: true;
+}
+
+interface TwoStepPrompt {
+	code: () => Promise<string>;
+	signal?: AbortSignal;
 }
 
 export type ProcessRunner = (
 	command: string[],
-	options: { env: Record<string, string | undefined>; stdin?: string },
+	options: { env: Record<string, string | undefined>; stdin?: string; twoStep?: TwoStepPrompt },
 ) => Promise<CommandResult>;
 
 /** Stores one opaque string per vault in the OS keystore. */
@@ -247,8 +254,13 @@ export class VaultService {
 		}
 	}
 
-	async search(vault: string, query: string, ctx: ExtensionContext): Promise<string> {
-		const key = await this.unlock(vault, ctx);
+	async search(
+		vault: string,
+		query: string,
+		ctx: ExtensionContext,
+		signal?: AbortSignal,
+	): Promise<string> {
+		const key = await this.unlock(vault, ctx, signal);
 		let items = await this.#list(vault, query, key);
 		if (items.length === 0) {
 			// The local copy may predate an entry added during this process, so an empty
@@ -293,6 +305,7 @@ export class VaultService {
 		vault: string,
 		request: { id: string; field: string; format: FileFormat; name?: string; purpose: string },
 		ctx: ExtensionContext,
+		signal?: AbortSignal,
 	): Promise<{ path: string; label: string }> {
 		const approvals = await this.#readApprovals();
 		const approvalKey = `${vault}/${request.id}`;
@@ -300,7 +313,11 @@ export class VaultService {
 			throw new VaultError(
 				"This entry is denied for agents. Do not retry or edit approvals to bypass that decision. Use another approved entry, or ask the person to change the approval.",
 			);
-		const key = await this.unlock(vault, ctx);
+		const key = await this.unlock(vault, ctx, signal);
+		if (approvals[approvalKey] !== "always" && !ctx.hasUI)
+			throw new VaultError(
+				"Approving this entry needs an interactive OMP session. Send the main session only the vault, item, field and purpose so it can run vault and return the usable path. Do not ask for the secret in chat.",
+			);
 		const got = await this.#bw(vault, ["get", "item", request.id], { BW_SESSION: key });
 		if (got.exitCode !== 0)
 			throw bwFailure(
@@ -317,10 +334,6 @@ export class VaultService {
 		const label = `[vault:${vault}/${item.name}/${request.field}]`;
 
 		if (approvals[approvalKey] !== "always") {
-			if (!ctx.hasUI)
-				throw new VaultError(
-					"Approving this entry needs an interactive OMP session. Retry this file request there so the person can approve it. Do not ask for the secret in chat.",
-				);
 			const choice = await ctx.ui.select?.(
 				`Allow the agent to use "${item.name}" (${request.field}) from ${vault}? Purpose: ${request.purpose}`,
 				[...APPROVAL_CHOICES],
@@ -364,7 +377,7 @@ export class VaultService {
 	}
 
 	/** Return a valid session key, asking the person to log in or unlock when needed. */
-	unlock(vault: string, ctx: ExtensionContext): Promise<string> {
+	unlock(vault: string, ctx: ExtensionContext, signal?: AbortSignal): Promise<string> {
 		if (!VAULT_NAME.test(vault))
 			return Promise.reject(
 				new VaultError(
@@ -373,12 +386,12 @@ export class VaultService {
 			);
 		const pending = this.#pending.get(vault);
 		if (pending) return pending;
-		const next = this.#unlock(vault, ctx).finally(() => this.#pending.delete(vault));
+		const next = this.#unlock(vault, ctx, signal).finally(() => this.#pending.delete(vault));
 		this.#pending.set(vault, next);
 		return next;
 	}
 
-	async #unlock(vault: string, ctx: ExtensionContext): Promise<string> {
+	async #unlock(vault: string, ctx: ExtensionContext, signal?: AbortSignal): Promise<string> {
 		const cached = await this.#cachedKey(vault);
 		if (cached && (await this.#status(vault, cached)) === "unlocked")
 			return this.#afterUnlock(vault, cached, false);
@@ -386,10 +399,10 @@ export class VaultService {
 		const status = await this.#status(vault);
 		if (!ctx.hasUI)
 			throw new VaultError(
-				`The ${vault} vault is ${status}, and unlocking it needs an interactive OMP session. Retry this vault call there to get private login prompts. Do not ask for credentials in chat.`,
+				`The ${vault} vault is ${status}, and unlocking it needs an interactive OMP session. Have the main session run vault. Send only the vault, item, field and purpose, never credentials in chat.`,
 			);
 		if (status === "unauthenticated") {
-			const outcome = await this.#login(vault, ctx);
+			const outcome = await this.#login(vault, ctx, signal);
 			if (outcome.key) return this.#afterUnlock(vault, outcome.key, true);
 			return this.#afterUnlock(
 				vault,
@@ -455,7 +468,11 @@ export class VaultService {
 		);
 	}
 
-	async #login(vault: string, ctx: ExtensionContext): Promise<{ key?: string; password: string }> {
+	async #login(
+		vault: string,
+		ctx: ExtensionContext,
+		signal?: AbortSignal,
+	): Promise<{ key?: string; password: string }> {
 		const server = await this.#server(vault, ctx);
 		const config = await this.#bw(vault, ["config", "server", server], {});
 		if (config.exitCode !== 0)
@@ -468,11 +485,9 @@ export class VaultService {
 		const email = await ask(ctx, `Email for the ${vault} vault (${server})`, false);
 		const password = await ask(ctx, `Master password for ${email} (${vault})`, true);
 
-		const attempt = (extra: string[]) =>
-			this.#bw(vault, ["login", email, "--passwordenv", "VAULT_MASTER_PASSWORD", "--raw", ...extra], {
-				VAULT_MASTER_PASSWORD: password,
-			});
-		let result = await attempt([]);
+		const args = ["login", email, "--passwordenv", "VAULT_MASTER_PASSWORD", "--raw"];
+		const env = { VAULT_MASTER_PASSWORD: password };
+		let result = await this.#bw(vault, args, env);
 		if (result.exitCode === 0) return { key: sessionKey(result), password };
 		if (!needsCode(result))
 			throw bwFailure(
@@ -489,16 +504,12 @@ export class VaultService {
 			true,
 		);
 		const method = code ? (YUBIKEY_OTP.test(code) ? YUBIKEY : AUTHENTICATOR) : EMAIL;
-		if (code) {
-			result = await attempt(["--method", method, "--code", code]);
-		} else {
-			// Without a code, bw asks the server to send the email and stops.
-			result = await attempt(["--method", EMAIL]);
-			if (needsCode(result)) {
-				const emailed = await ask(ctx, `Code from the email to ${email} (${vault})`, true);
-				result = await attempt(["--method", EMAIL, "--code", emailed]);
-			}
-		}
+		result = await this.#bw(vault, [...args, "--method", method], env, {
+			code: code
+				? async () => code
+				: () => ask(ctx, `Code from the email to ${email} (${vault})`, true),
+			signal,
+		});
 		if (result.exitCode === 0) return { key: sessionKey(result), password };
 		if (/invalid two-step login method/iu.test(`${result.stdout}\n${result.stderr}`)) {
 			const names: Record<string, string> = {
@@ -510,7 +521,7 @@ export class VaultService {
 				`Login failed: the account does not use ${names[method]} for two-step login. Retry this vault call and use a method enabled for this account: a registered YubiKey, an authenticator code, or an empty code for email.`,
 			);
 		}
-		if (!needsCode(result))
+		if (!result.deviceVerification)
 			throw bwFailure(
 				vault,
 				"Login",
@@ -518,8 +529,7 @@ export class VaultService {
 				"Retry this vault call for new private login prompts. Check the account's enabled two-step method if it still fails.",
 			);
 
-		// The remaining code is new-device verification, which bw only completes in a terminal.
-		// A personal API key skips it.
+		// Do not answer the separate new-device prompt. A personal API key skips it.
 		const clientId = await ask(
 			ctx,
 			`API key client_id for ${email} (${vault}, Settings > Security > Keys)`,
@@ -629,20 +639,30 @@ export class VaultService {
 		throw fail();
 	}
 
-	#bw(vault: string, args: string[], extra: Record<string, string>): Promise<CommandResult> {
+	#bw(
+		vault: string,
+		args: string[],
+		extra: Record<string, string>,
+		twoStep?: TwoStepPrompt,
+	): Promise<CommandResult> {
 		const env: Record<string, string | undefined> = {
 			...process.env,
 			BW_SESSION: undefined,
 			BITWARDENCLI_APPDATA_DIR: join(this.#root, "bw", vault),
-			BW_NOINTERACTION: "true",
+			BW_NOINTERACTION: twoStep ? undefined : "true",
 			...extra,
 		};
-		return this.#deps.run(["bw", ...args], { env }).catch((error: unknown) => {
+		return this.#deps.run(["bw", ...args], { env, twoStep }).catch((error: unknown) => {
+			if (error instanceof VaultError) throw error;
 			if (error instanceof Error && "code" in error && error.code === "ENOENT") {
 				throw new VaultError(
 					"The Bitwarden CLI (bw) is not on PATH. Install it on this machine first.",
 				);
 			}
+			if (twoStep)
+				throw new VaultError(
+					"Could not communicate with the Bitwarden two-step prompt. Check or update the Bitwarden CLI, then retry this vault call for fresh private prompts.",
+				);
 			throw bwFailure(
 				vault,
 				`bw ${args[0]}`,
@@ -856,11 +876,132 @@ async function writePrivate(file: string, content: string): Promise<void> {
 // Host boundaries
 // ---------------------------------------------------------------------------
 
+const TWO_STEP_CODE_PROMPT = /^(?:\? )?Two-step login code:/u;
+const DEVICE_VERIFICATION_PROMPT =
+	/^(?:\? )?New device verification required\. Enter OTP sent to login email:/u;
+const TWO_STEP_TIMEOUT_MS = 30_000;
+
+function runTwoStep(
+	command: string[],
+	env: Record<string, string>,
+	prompt: TwoStepPrompt,
+): Promise<CommandResult> {
+	const cancelled = () =>
+		new VaultError(
+			"Two-step login was cancelled. Retry this vault call only if the task is still wanted. Enter codes only in private prompts.",
+		);
+	if (prompt.signal?.aborted) return Promise.reject(cancelled());
+
+	const child = Bun.spawn(command, { env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+	let exited = false;
+	let prompted = false;
+	let sentCode: string | undefined;
+	let failure: VaultError | undefined;
+	let deviceVerification = false;
+	const stop = (error: VaultError) => {
+		if (failure) return;
+		failure = error;
+		if (!exited && !deviceVerification) child.kill();
+	};
+	const onAbort = () => stop(cancelled());
+	const unsupported = () =>
+		new VaultError(
+			"Bitwarden did not accept the expected two-step prompt transport. Check or update the Bitwarden CLI, then retry this vault call for fresh private prompts.",
+		);
+	const startTimer = () => setTimeout(() => stop(unsupported()), TWO_STEP_TIMEOUT_MS);
+	let timer = startTimer();
+
+	const sendCode = async () => {
+		try {
+			const code = await prompt.code();
+			if (exited || failure || deviceVerification) return;
+			if (!code || /[\r\n]/u.test(code))
+				throw new VaultError(
+					"The two-step code must be a single nonempty line. Retry this vault call for a fresh private code prompt.",
+				);
+			sentCode = code;
+			child.stdin.write(`${code}\n`);
+			child.stdin.flush();
+			timer = startTimer();
+		} catch (error) {
+			stop(error instanceof VaultError ? error : unsupported());
+		}
+	};
+
+	const readStderr = async () => {
+		const decoder = new TextDecoder();
+		let stderr = "";
+		let start = 0;
+		for await (const chunk of child.stderr) {
+			stderr += decoder.decode(chunk, { stream: true });
+			while (!failure && !deviceVerification) {
+				const end = stderr.indexOf("\n", start);
+				const line = stripVTControlCharacters(stderr.slice(start, end === -1 ? undefined : end)).trim();
+				if (TWO_STEP_CODE_PROMPT.test(line)) {
+					if (!prompted) {
+						prompted = true;
+						clearTimeout(timer);
+						if (!exited) void sendCode();
+					}
+				} else if (DEVICE_VERIFICATION_PROMPT.test(line)) {
+					deviceVerification = true;
+					if (!exited) child.kill();
+				} else if (/^\? .+:/u.test(line)) {
+					stop(unsupported());
+				}
+				if (end === -1) break;
+				start = end + 1;
+			}
+		}
+		return stderr + decoder.decode();
+	};
+	const clean = (output: string) => {
+		const text = stripVTControlCharacters(output);
+		return sentCode === undefined ? text : text.replaceAll(sentCode, "[redacted]");
+	};
+	prompt.signal?.addEventListener("abort", onAbort, { once: true });
+	return Promise.all([
+		new Response(child.stdout).text(),
+		readStderr(),
+		child.exited.then(code => {
+			exited = true;
+			return code;
+		}),
+	])
+		.then(([stdout, stderr, exitCode]): CommandResult => {
+			if (failure) throw failure;
+			if (deviceVerification) return { exitCode: 1, stdout: "", stderr: "", deviceVerification: true };
+			if (
+				sentCode === undefined &&
+				(prompted || exitCode === 0 || needsCode({ exitCode, stdout, stderr }))
+			)
+				throw unsupported();
+			return {
+				exitCode,
+				stdout: exitCode === 0 ? stdout : clean(stdout),
+				stderr: clean(stderr)
+					.split(/\r?\n/u)
+					.filter(line => !TWO_STEP_CODE_PROMPT.test(line.trim()))
+					.join("\n"),
+			};
+		})
+		.finally(async () => {
+			clearTimeout(timer);
+			prompt.signal?.removeEventListener("abort", onAbort);
+			if (!exited) {
+				child.kill();
+				await child.exited;
+			}
+		});
+}
+
 export const runProcess: ProcessRunner = async (command, options) => {
+	const env = Object.fromEntries(
+		Object.entries(options.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+	);
+	if (options.twoStep) return runTwoStep(command, env, options.twoStep);
 	const child = Bun.spawn(command, {
-		env: Object.fromEntries(
-			Object.entries(options.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
-		),
+		env,
 		stdin: options.stdin === undefined ? "ignore" : Buffer.from(options.stdin),
 		stdout: "pipe",
 		stderr: "pipe",
@@ -962,8 +1103,10 @@ const DESCRIPTION = [
 	"search returns entry names, ids, usernames, URIs and field names, not secrets. file delivers one field to a private file and returns its path after entry approval.",
 	"Use the path without printing or reading the value into the conversation: --passwordfile PATH, $(cat PATH) inside a command, curl -H @PATH for header files, or a dotenv loader for dotenv files.",
 	"For browser sign-in, use `await tab.fill(selector, (await Bun.file(PATH).text()))` in a JavaScript eval cell.",
-	"Delivered secrets are redacted to [vault:...] labels in outputs. Usernames stay readable.",
-	"Files and unlocks expire at local midnight. lock ends access early and deletes files. If a path is missing or expired, call file again for the same entry and field and use the new path. Request a fresh totp file immediately before use because the code expires sooner.",
+	"The hooks replace registered literal values of at least six characters with [vault:...] labels in tool results, model context and provider payload fields. They block tool calls containing those values. They do not cover usernames, shorter values, encoded forms, images or output outside the hooks.",
+	"The main session unlocks the vault. Headless subagents can deliver entries marked 'Allow always'. If unlock or approval needs a dialog, send the main session only the vault, item, field and purpose. The main session runs vault itself and returns only the usable path or operation result, never the secret. Dialogs are not forwarded. Do not bypass denials.",
+	"Unlock keys expire at local midnight and are cached in the OS keystore where supported. Delivery files and their index are private same-user files, not keystore entries. Expired files are removed at a later session start or vault access, not by a timer. lock deletes the vault's files immediately.",
+	"If a path is missing or expired, call file again for the same entry and field and use the new path. Request a fresh totp file immediately before use because the code expires sooner.",
 ].join(" ");
 
 export function createVaultExtension(deps: VaultDeps): (pi: ExtensionAPI) => void {
@@ -1004,7 +1147,7 @@ export function createVaultExtension(deps: VaultDeps): (pi: ExtensionAPI) => voi
 				const vault = String(params.vault ?? "");
 				try {
 					if (params.action === "search") {
-						return text(await service.search(vault, String(params.query ?? ""), ctx));
+						return text(await service.search(vault, String(params.query ?? ""), ctx, signal));
 					}
 					if (params.action === "lock") {
 						await service.lock(vault);
@@ -1026,9 +1169,10 @@ export function createVaultExtension(deps: VaultDeps): (pi: ExtensionAPI) => voi
 								typeof params.purpose === "string" && params.purpose ? params.purpose : "not stated",
 						},
 						ctx,
+						signal,
 					);
 					return text(
-						`${label} is in ${path}\nUse the path. Do not print the file. Files are deleted at local midnight or when the vault locks. If the path is missing or expired, call file again for this entry and field and use the new path.${params.field === "totp" ? " TOTP codes expire sooner. Request a fresh totp file immediately before use." : ""}`,
+						`${label} is in ${path}\nUse the path. Do not print the file. The file and its index are private same-user files, not keystore entries. The unlock expires at local midnight. Expired files are removed on a later session start or vault access, or immediately with lock. If the path is missing or expired, call file again for this entry and field and use the new path.${params.field === "totp" ? " TOTP codes expire sooner. Request a fresh totp file immediately before use." : ""}`,
 					);
 				} catch (error) {
 					if (error instanceof VaultError) throw new Error(error.message);
