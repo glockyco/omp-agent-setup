@@ -22,6 +22,8 @@
 Alternatives:
 - An own app registration. It needs SCCH's admin consent.
 - The device code flow. Thunderbird's registration may not allow it, and the loopback flow is what Thunderbird itself uses.
+- A Thunderbird MailExtension that saves drafts with `compose.beginReply` and `compose.saveMessage`. It would reuse Thunderbird's sign-in, but an add-on can only be reached through a native messaging helper, so it adds an add-on, a manifest and a helper, and drafts fail while Thunderbird is closed.
+- `thunderbird -compose`. It opens a compose window without saving, and can't keep a reply in its conversation.
 
 ### Refresh token in the macOS keychain
 
