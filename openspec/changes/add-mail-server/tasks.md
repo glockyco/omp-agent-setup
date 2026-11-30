@@ -19,7 +19,7 @@
 ## 4. Trial
 
 - [ ] 4.1 With the release installed on Korolev, ask fresh Tern sessions, without mentioning mail, whether Mario agreed that HDB's trailing spaces must be fixed on HDB's side, and what Brian answered about the HDB API issues. Verify that each session uses the `mail` tools, quotes the answers and needs no PowerShell of its own.
-- [ ] 4.2 On the Mac, add the SCCH account to Thunderbird with its setup wizard and keep every folder offline, add the Thunderbird backend with tests on a recorded mbox profile, and ask a fresh Tern session the same questions as in 4.1. Verify that it answers from Thunderbird's copy and Fastmail, and that a draft is refused with a pointer to Korolev.
+- [x] 4.2 On the Mac, add the SCCH account to Thunderbird with its setup wizard and keep every folder offline, add the Thunderbird backend with tests on a recorded mbox profile, and ask a fresh Tern session the same questions as in 4.1. Verify that it answers from Thunderbird's copy and Fastmail, and that a draft is refused with a pointer to Korolev.
 
 ## Workflow follow-up
 
