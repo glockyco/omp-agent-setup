@@ -20,7 +20,7 @@
 
 ### Python with the standard library
 
-The server is one Python module under `plugin/mail/`, run as `python3 ${CLAUDE_PLUGIN_ROOT}/mail/server.py` (`py -3` on Windows, chosen by a small launcher in `.mcp.json` per platform). It speaks MCP over stdio with the `initialize` handshake of revision 2025-11-25, which OMP supports and which needs no SDK. The JMAP calls follow `nix-config`'s `fastmail` client without importing it, because that package isn't installed on Korolev.
+The server is one Python module under `plugin/mail/`, run as `python ${CLAUDE_PLUGIN_ROOT}/mail/server.py` from `.mcp.json`, because `python` is Python 3 on both hosts while `python3` on Windows is the Microsoft Store stub. It speaks MCP over stdio with the `initialize` handshake of revision 2025-11-25, which OMP supports and which needs no SDK. The JMAP calls follow `nix-config`'s `fastmail` client without importing it, because that package isn't installed on Korolev.
 
 Alternatives:
 - TypeScript under Bun. Bun is a development tool here and not installed for plugin users.
@@ -56,6 +56,10 @@ HTML-only mails are turned into text with the standard library's HTML parser, be
 ### Ids and resources
 
 Ids are `<backend>:<native id>`: Outlook's `EntryID` and the JMAP `Email` id. Threads use `<backend>:thread:<ConversationID or JMAP threadId>`. Resources are `mail://<backend>/thread/<id>`, readable with OMP's `read` as `mcp://` URLs.
+
+### Threads and arguments
+
+`thread` cuts each mail at its quoted history, the `From:`/`Sent:` or `Von:`/`Gesendet:` header of an Outlook reply, because the thread already holds the quoted mails. In the trial this took one answer from 45,000 to 8,100 tokens. `read` keeps the whole mail. A tool call with an argument the tool doesn't declare fails with the names it takes, because one agent passed `query` for `text` and got the newest mails instead of matches.
 
 ### External content
 

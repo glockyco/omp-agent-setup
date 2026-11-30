@@ -14,7 +14,7 @@
 ## 3. Rule, registration and documentation
 
 - [ ] 3.1 After `add-mail-rule` is released, change the rule's first paragraph to the text in design.md. Verify in a fresh Tern session that the system prompt carries the new text.
-- [ ] 3.2 Add the server files to `scripts/release.ts`, the plugin-load test and the release gate, name mail among the workflows in the README with Python 3 as its requirement, and raise the version to the next minor release in `.omp-plugin/marketplace.json`, `plugin/package.json` and `package.json`. Verify that `bun run check:local` and `openspec validate add-mail-server --strict` pass.
+- [x] 3.2 Add the server files to `scripts/release.ts`, the plugin-load test and the release gate, name mail among the workflows in the README with Python 3 as its requirement, and raise the version to the next minor release in `.omp-plugin/marketplace.json`, `plugin/package.json` and `package.json`. Verify that `bun run check:local` and `openspec validate add-mail-server --strict` pass.
 
 ## 4. Trial
 
