@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as CommitModule from "../plugin/extensions/personal-commit.ts";
 import type { CommandRunner } from "../plugin/extensions/personal-commit.ts";
@@ -37,12 +37,18 @@ describe("structured input", () => {
 		);
 	});
 
-	test("requires a conventional subject and causal body field", () => {
-		expect(() => formatCommitMessage({ subject: "bad", body: "Reason." })).toThrow(/Conventional/);
-		expect(() => formatCommitMessage({ subject: "docs: explain", body: "" })).toThrow(/body/);
+	test("requires a single-line subject at the stated limit and a causal body", () => {
+		for (const subject of ["", " ", "first\rsecond", "first\nsecond", "x".repeat(73)]) {
+			expect(() => parseCommitInput({ action: "preview", subject, body: "Reason." })).toThrow(
+				/subject/,
+			);
+		}
 		expect(() =>
-			formatCommitMessage({ subject: `docs: ${"x".repeat(70)}`, body: "Reason." }),
-		).toThrow(/72/);
+			parseCommitInput({ action: "preview", subject: "x".repeat(72), body: " \n" }),
+		).toThrow(/body/);
+		expect(
+			parseCommitInput({ action: "preview", subject: "x".repeat(72), body: "Reason." }).subject,
+		).toHaveLength(72);
 	});
 });
 
@@ -175,49 +181,88 @@ or errors stop the conversion instead of being guessed.`;
 			`- Explain why\n  ${token}\n  stays intact.`,
 		);
 	});
-
-	test("preview has no command side effects", async () => {
-		const calls: string[][] = [];
-		const runner: CommandRunner = async args => {
-			calls.push(args);
-			return { exitCode: 0, stdout: "", stderr: "" };
-		};
-		const result = await executeCommit(
-			{
-				action: "preview",
-				subject: "docs: explain immutable plugin",
-				body: "The host needs a stable capability path across activations.",
-			},
-			"/unused",
-			runner,
-		);
-		expect(result.message).toContain("docs: explain immutable plugin\n\n");
-		expect(calls).toEqual([]);
-	});
 });
 
 describe("Git transport", () => {
-	test("preview names the path it would use while staying inert", async () => {
+	test.each(["commit", "amend", "preview"] as const)(
+		"rejects relative %s targets before consulting Git",
+		async action => {
+			const runner: CommandRunner = async () => {
+				throw new Error("Git must not run");
+			};
+			await expect(
+				executeCommit(
+					{ action, repo: ".", subject: "fix: avoid guessing", body: "A shell can change directories." },
+					"/unused",
+					runner,
+				),
+			).rejects.toThrow(/absolute path/);
+		},
+	);
+
+	test.each([
+		["https://github.com/glockyco/notes.git"],
+		["git@github.com:glockyco/notes.git"],
+		["ssh://git@github.com/GLOCKYCO/notes.git"],
+		[undefined],
+	])("keeps the personal grammar for origin %s", async origin => {
+		const root = mkdtempSync(join(tmpdir(), "personal commit mock test "));
+		temporaryDirectories.push(root);
+		const runner: CommandRunner = async args =>
+			args[0] === "rev-parse"
+				? { exitCode: 0, stdout: root, stderr: "" }
+				: { exitCode: origin === undefined ? 2 : 0, stdout: origin ?? "", stderr: "" };
+		for (const subject of ["feat!: incompatible", "feat(api)!: incompatible"]) {
+			await expect(
+				executeCommit({ action: "preview", subject, body: "Explain the break." }, root, runner),
+			).rejects.toThrow(/breaking change in the body/);
+		}
+		await expect(
+			executeCommit(
+				{ action: "preview", subject: "Explain the change", body: "Reason." },
+				root,
+				runner,
+			),
+		).rejects.toThrow(/Conventional/);
+		await expect(
+			executeCommit(
+				{ action: "preview", subject: "feat(api): explain", body: "Reason." },
+				root,
+				runner,
+			),
+		).resolves.toMatchObject({ repository: root });
+	});
+	test.each([
+		"https://github.com/other/notes.git",
+		"https://github.com.example.test/glockyco/notes.git",
+		"git@github.com:glockyco-tools/notes.git",
+		"https://github.com/other/glockyco",
+		"https://github.com/glockyco",
+		"/local/glockyco/notes.git",
+	])("previews a foreign subject after read-only verification for %s", async origin => {
+		const root = mkdtempSync(join(tmpdir(), "personal commit mock test "));
+		temporaryDirectories.push(root);
 		const calls: string[][] = [];
 		const runner: CommandRunner = async args => {
 			calls.push(args);
-			return { exitCode: 0, stdout: "", stderr: "" };
+			return { exitCode: 0, stdout: args[0] === "rev-parse" ? root : origin, stderr: "" };
 		};
-
 		const { message, repository } = await executeCommit(
 			{
 				action: "preview",
-				subject: "test: preview names its target",
-				body: "A preview shows the path it would use without reading a filesystem it may not own.",
-				repo: "sibling",
+				subject: "[DOCS] Describe setup",
+				body: "New readers need the location.",
+				repo: root,
 			},
 			"/unused",
 			runner,
 		);
-
-		expect(repository).toBe(resolve("/unused", "sibling"));
-		expect(message).toContain("test: preview names its target");
-		expect(calls).toEqual([]);
+		expect(repository).toBe(root);
+		expect(message).toStartWith("[DOCS] Describe setup\n\n");
+		expect(calls).toEqual([
+			["rev-parse", "--show-toplevel"],
+			["remote", "get-url", "origin"],
+		]);
 	});
 
 	test("requests exactly one Git mutation, in the resolved repository", async () => {
@@ -244,6 +289,7 @@ describe("Git transport", () => {
 		expect(mutations[0]?.args).not.toContain("--no-verify");
 		expect(calls.filter(call => call.args[0] !== "commit").map(call => call.args)).toEqual([
 			["rev-parse", "--show-toplevel"],
+			["remote", "get-url", "origin"],
 		]);
 	});
 });

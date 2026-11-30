@@ -39,6 +39,7 @@ function disposableRepository(): string {
 describe("Git transport", () => {
 	test("creates and amends real hook-authorized commits with repository and message paths containing spaces", async () => {
 		const root = disposableRepository();
+		git(root, "remote", "add", "origin", "https://github.com/another-team/project.git");
 		const hook = join(root, ".git", "hooks", "commit-msg");
 		writeFileSync(
 			hook,
@@ -66,7 +67,7 @@ describe("Git transport", () => {
 				writeFileSync(join(root, "unstaged.txt"), "must remain unstaged\n");
 				const input = {
 					action,
-					subject: `test: exercise ${action} transport`,
+					subject: `Exercise ${action} transport`,
 					body: "The stable reason proves the real hook reads one correctly addressed message file.",
 					repo: root,
 				};
@@ -88,7 +89,14 @@ describe("Git transport", () => {
 				expect(messagePath).toContain("message temp with spaces");
 				expect(existsSync(messagePath)).toBe(false);
 			}
-			expect(calls.every(args => args[0] === "rev-parse" || args[0] === "commit")).toBe(true);
+			expect(calls.map(args => (args[0] === "commit" ? args.slice(0, -1) : args))).toEqual([
+				["rev-parse", "--show-toplevel"],
+				["remote", "get-url", "origin"],
+				["commit", "-F"],
+				["rev-parse", "--show-toplevel"],
+				["remote", "get-url", "origin"],
+				["commit", "--amend", "-F"],
+			]);
 			expect(calls.flat()).not.toContain("--no-verify");
 		} finally {
 			for (const [key, value] of Object.entries(previous)) {
@@ -102,6 +110,8 @@ describe("Git transport", () => {
 		"a real rejecting hook remains authoritative for %s",
 		async action => {
 			const root = disposableRepository();
+			const origin = "https://github.com/foreign/project.git";
+			git(root, "remote", "add", "origin", origin);
 			writeFileSync(join(root, "payload.txt"), "one\n");
 			git(root, "add", "payload.txt");
 			let before: string | undefined;
@@ -137,7 +147,7 @@ describe("Git transport", () => {
 					executeCommit(
 						{
 							action,
-							subject: "test: rejected transport",
+							subject: "Rejected by the foreign hook",
 							body: "Git must preserve hook authority rather than retrying with a bypass.",
 							repo: root,
 						},
@@ -167,7 +177,7 @@ describe("Git transport", () => {
 			expect(git(root, "diff", "--cached", "--name-only").trim()).toBe("payload.txt");
 			if (before) expect(git(root, "rev-parse", "HEAD")).toBe(before);
 			else expect(() => git(root, "rev-parse", "HEAD")).toThrow();
-			expect(git(root, "remote", "-v")).toBe("");
+			expect(git(root, "remote", "get-url", "origin").trim()).toBe(origin);
 		},
 		30_000,
 	);
@@ -198,29 +208,19 @@ describe("Git transport", () => {
 		expect(() => git(session, "rev-parse", "HEAD")).toThrow();
 	}, 30_000);
 
-	test("resolves a relative target against the session directory", async () => {
-		const parent = mkdtempSync(join(tmpdir(), "personal-commit-parent-"));
-		temporaryRepositories.push(parent);
-		const nested = join(parent, "nested");
+	test("previews in the verified work tree without committing or changing the index", async () => {
+		const root = disposableRepository();
+		const nested = join(root, "nested");
 		mkdirSync(nested);
-		git(nested, "init", "-q");
-		git(nested, "config", "user.name", "Commit Test");
-		git(nested, "config", "user.email", "commit@example.test");
 		writeFileSync(join(nested, "payload.txt"), "one\n");
-		git(nested, "add", "payload.txt");
-
+		git(root, "add", "nested/payload.txt");
 		const { repository } = await executeCommit(
-			{
-				action: "commit",
-				subject: "test: resolve a relative target",
-				body: "A relative path keeps the common case short without hiding the target.",
-				repo: "nested",
-			},
-			parent,
+			{ action: "preview", subject: "test: preview a commit", body: "Check the real target." },
+			nested,
 		);
-
-		expect(repository).toBe(git(nested, "rev-parse", "--show-toplevel").trim());
-		expect(git(nested, "rev-list", "--count", "HEAD").trim()).toBe("1");
+		expect(repository).toBe(git(root, "rev-parse", "--show-toplevel").trim());
+		expect(git(root, "status", "--porcelain")).toContain("A  nested/payload.txt");
+		expect(() => git(root, "rev-parse", "HEAD")).toThrow();
 	}, 30_000);
 
 	test("reports the work tree root when the target is a subdirectory", async () => {
@@ -244,26 +244,30 @@ describe("Git transport", () => {
 		expect(git(root, "rev-list", "--count", "HEAD").trim()).toBe("1");
 	}, 30_000);
 
-	test("rejects a target that is missing, not a directory, or outside a work tree", async () => {
-		const root = disposableRepository();
-		const outside = mkdtempSync(join(tmpdir(), "personal-commit-outside-"));
-		temporaryRepositories.push(outside);
-		const file = join(root, "payload.txt");
-		writeFileSync(file, "one\n");
-		const attempt = (repo: string) =>
-			executeCommit(
-				{
-					action: "commit",
-					subject: "test: reject an unusable target",
-					body: "A caller must learn about a wrong target before any message file exists.",
-					repo,
-				},
-				root,
-			);
+	test.each(["commit", "preview"] as const)(
+		"rejects missing, non-directory and non-work-tree %s targets",
+		async action => {
+			const root = disposableRepository();
+			const outside = mkdtempSync(join(tmpdir(), "personal-commit-outside-"));
+			temporaryRepositories.push(outside);
+			const file = join(root, "payload.txt");
+			writeFileSync(file, "one\n");
+			const attempt = (repo: string) =>
+				executeCommit(
+					{
+						action,
+						subject: "test: reject an unusable target",
+						body: "A caller must learn about a wrong target before any message file exists.",
+						repo,
+					},
+					root,
+				);
 
-		await expect(attempt(join(root, "absent"))).rejects.toThrow(/does not exist.*absent/su);
-		await expect(attempt(file)).rejects.toThrow(/not a directory/u);
-		await expect(attempt(outside)).rejects.toThrow(/not inside a Git work tree/u);
-		expect(() => git(root, "rev-parse", "HEAD")).toThrow();
-	}, 30_000);
+			await expect(attempt(join(root, "absent"))).rejects.toThrow(/does not exist.*absent/su);
+			await expect(attempt(file)).rejects.toThrow(/not a directory/u);
+			await expect(attempt(outside)).rejects.toThrow(/not inside a Git work tree/u);
+			expect(() => git(root, "rev-parse", "HEAD")).toThrow();
+		},
+		30_000,
+	);
 });
