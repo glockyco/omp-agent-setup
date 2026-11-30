@@ -74,7 +74,7 @@ This repository SHALL expose portable CI verification through `.github/workflows
 
 ### Requirement: The shared definition owns the pinned version
 
-The shared CI definition SHALL pin an OpenSpec version supporting strict active validation and archived task completion. Consumers SHALL select a workflow revision, not a CLI dependency, external CI installation or version input. Host-local commands SHALL use a separate host-owned installation.
+The shared CI definition SHALL pin an OpenSpec version supporting strict active validation and archived task completion. Its npm installation SHALL use a Node version supported by that OpenSpec release. Consumers SHALL select a workflow revision, not a CLI dependency, external CI installation or version input. Host-local commands SHALL use a separate host-owned installation.
 
 #### Scenario: A consuming repository is inspected
 
@@ -132,7 +132,7 @@ The shared definition SHALL validate only the caller's OpenSpec artifacts from i
 
 ### Requirement: One repository-owned CLI selection
 
-Repository-native generation, the reusable validator and retained Nix execution SHALL use the exact OpenSpec version selected by one repository-owned npm dependency. Updating an unrelated flake input SHALL NOT change that selection. Nix source and dependency inputs SHALL remain fixed and independently verifiable. Existing `lib.openspecCheck` consumers SHALL retain their interface and artifact-only source boundary.
+Native generation, reusable validation and retained Nix execution SHALL use the exact OpenSpec release selected by one repository-owned npm dependency. Its npm consumers SHALL run on a Node version supported by the CLI. Unrelated flake updates SHALL NOT change the CLI selection. Nix source and dependency inputs SHALL be fixed and verifiable. Existing `lib.openspecCheck` consumers SHALL retain their interface and artifact-only source boundary.
 
 #### Scenario: An upstream flake input changes OpenSpec
 
@@ -145,14 +145,19 @@ Repository-native generation, the reusable validator and retained Nix execution 
 - **WHEN** the vendored npm lock identifies a different package or version than the canonical dependency
 - **THEN** validation rejects that packaging input before claiming toolchain parity
 
+#### Scenario: The package's Node floor changes
+
+- **WHEN** OpenSpec is selected at 2.2.0
+- **THEN** the native generator, reusable workflow and retained Nix package use Node 22.20.0 or newer
+
 ### Requirement: Coordinated OpenSpec update artifacts
 
-One npm dependency SHALL be the version-update target. The adapter synchronization command SHALL derive reusable-workflow and documented host-hook version mirrors from that dependency and regenerate the adapters. Checks SHALL reject stale, missing or ambiguous mirrors. The caller's manifest or a version input SHALL NOT choose the shared validator's CLI. Automated dependency updates SHALL NOT propose that dependency, because a change to it alone cannot pass.
+One npm dependency SHALL be the version-update target. Synchronization SHALL derive the reusable workflow and documented host-hook version mirrors from it and regenerate the OpenSpec skills. Checks SHALL reject stale, missing or ambiguous mirrors. The caller's manifest or a version input SHALL NOT select the shared validator's CLI. Automated updates SHALL NOT propose that dependency, because a dependency-only change cannot pass.
 
 #### Scenario: Update the canonical CLI pin
 
 - **WHEN** the canonical npm version changes and synchronization runs
-- **THEN** the workflow install mirror, both documented hook comparisons and diagnostics, and generated adapters match that selection
+- **THEN** the workflow install mirror, both documented hook comparisons and diagnostics, and generated skills match that selection
 - **AND** unrelated bytes remain unchanged
 
 #### Scenario: A generated mirror drifts
@@ -169,22 +174,22 @@ One npm dependency SHALL be the version-update target. The adapter synchronizati
 
 ### Requirement: CI verifies the retained Nix generator
 
-GitHub CI SHALL execute the retained Nix CLI version check, byte-exact adapter comparison and artifact validation. A Nix-selected executable or adapter drift SHALL report a failing CI job rather than rely solely on the separate native npm checks. All existing native platform and shared artifact checks SHALL remain enabled.
+GitHub CI SHALL execute the retained Nix CLI version check, compare the transformed generated skills and their assets byte for byte, and validate OpenSpec artifacts. A Nix-selected executable or skill drift SHALL fail that CI job independently of the native npm checks. All existing native platform and shared artifact checks SHALL remain enabled.
 
 #### Scenario: Nix generation disagrees with committed adapters
 
-- **WHEN** the actual Nix CLI generates different, missing or extra adapters
+- **WHEN** the actual Nix CLI produces transformed skills or reference files that differ from, are missing from, or are extra to the payload
 - **THEN** the Nix CI job fails
 - **AND** successful native npm checks do not turn the workflow green
 
 ### Requirement: Validate the specs produced by open changes
 
-The shared workflow SHALL archive every open change in a disposable artifact copy and strictly validate the resulting specs. It SHALL fail on an archive error or invalid resulting spec, preserve the triggering checkout byte for byte and succeed when valid specs have no open changes. Prospective validation SHALL NOT require unrelated repository dependencies.
+The shared workflow SHALL archive every open change in a disposable artifact copy and strictly validate the resulting specs. It SHALL fail on an archive error or invalid resulting spec, preserve the triggering checkout byte for byte and succeed when valid specs have no open changes. Prospective validation SHALL NOT require completed active tasks or unrelated repository dependencies.
 
 #### Scenario: Delta produces an invalid full spec
 
-- **WHEN** an open change passes strict delta validation but archive produces a requirement exceeding the full-spec limit
-- **THEN** the shared workflow fails before that change merges and identifies the archive or spec failure
+- **WHEN** an open change passes strict delta validation but archive creates a main spec with a placeholder Purpose
+- **THEN** the shared workflow fails before that change merges and identifies the resulting spec failure
 
 #### Scenario: Multiple open changes contribute to the resulting specs
 
