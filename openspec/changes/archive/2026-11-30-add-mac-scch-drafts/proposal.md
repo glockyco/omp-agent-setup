@@ -23,4 +23,4 @@ None.
 
 ## Impact
 
-`plugin/mail/server.py` and its tests, the README's mail section, and the plugin version (0.17.0). The Mac needs no new package: the server uses Python's standard library and the `security` command for the keychain.
+`plugin/mail/server.py` and its tests and the plugin version (0.18.0). The README no longer describes the mail server, so the draft's error message names the sign-in command. The Mac needs no new package: the server uses Python's standard library and the `security` command for the keychain.

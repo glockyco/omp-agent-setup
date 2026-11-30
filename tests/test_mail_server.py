@@ -407,6 +407,11 @@ class Drafts(unittest.TestCase):
         self.assertNotIn("In-Reply-To", draft)
         self.assertNotIn("References", draft)
 
+    def test_a_broken_message_id_is_refused_without_crashing(self):
+        original = email.message_from_bytes(b"Message-ID: =?utf-8?Q?<m3@x>=0D=0ABcc:_x@y.at?=\r\nFrom: a@x.at\r\nSubject: s\r\n\r\nt\r\n")
+        with self.assertRaises(mail.MailError):
+            mail.draft_message({}, "j@scch.at", original)
+
     def test_a_header_with_a_line_break_is_refused(self):
         with self.assertRaises(mail.MailError):
             mail.draft_message({"to": "a@x.at", "subject": "s\r\nBcc: b@y.at"}, "j@scch.at")

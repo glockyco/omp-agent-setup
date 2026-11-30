@@ -54,4 +54,4 @@ The message is `text/plain` in UTF-8 from `email.message.EmailMessage`, with `Fr
 
 ## Migration Plan
 
-Release as 0.17.0. After the Mac upgrades, run the sign-in once. Rollback is the previous release, which refuses drafts on the Mac again.
+Release as 0.18.0. After the Mac upgrades, run the sign-in once. Rollback is the previous release, which refuses drafts on the Mac again.

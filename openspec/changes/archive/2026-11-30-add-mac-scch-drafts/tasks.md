@@ -13,12 +13,12 @@
 
 ## 3. Release
 
-- [x] 3.1 Describe drafts on the Mac and the sign-in in the README's mail section, raise the version to 0.17.0 in `.omp-plugin/marketplace.json`, `plugin/package.json` and `package.json`, and run `bun run check:local`.
+- [x] 3.1 Raise the version to 0.18.0 in `.omp-plugin/marketplace.json`, `plugin/package.json` and `package.json`, and run `bun run check:local`.
 - [x] 3.2 On the Mac, save a reply draft to Brian's mail about the HDB Global Search API through the Thunderbird backend with the branch code. Verify that Outlook shows it in Drafts in that conversation, with Brian as recipient, and that nothing was sent. Delete the trial draft afterwards.
 
 ## Workflow follow-up
 
 These steps follow the merge, outside this change's pull request.
 
-- Merge, tag v0.17.0 and let both hosts upgrade. The Mac's keychain already holds the sign-in.
+- Merge, tag v0.18.0 and let both hosts upgrade. The Mac's keychain already holds the sign-in.
 - Ask a fresh Tern session on the Mac, without naming the tool, to draft a reply to Brian's mail about the HDB Global Search API, and delete the draft afterwards.

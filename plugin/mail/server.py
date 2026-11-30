@@ -481,6 +481,10 @@ class _Redirect(http.server.BaseHTTPRequestHandler):
         if "code" not in query and "error" not in query:
             self.send_error(404)
             return
+        if self.server.answered.is_set():
+            # A reload or a second tab must not replace the first answer.
+            self.send_error(409)
+            return
         self.server.query = query
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -569,9 +573,7 @@ def draft_message(args: dict, address: str, original=None) -> email.message.Emai
         if not re.match(r"(re|aw)\s*:", subject, re.IGNORECASE):
             subject = "Re: " + subject
         mid = header(original, "Message-ID")
-        if mid:
-            draft["In-Reply-To"] = mid
-            draft["References"] = " ".join(filter(None, [header(original, "References"), mid]))
+        references = " ".join(filter(None, [header(original, "References"), mid]))
         quoted = "\n".join("> " + line for line in message_text(original)[0].splitlines())
         body += f"\n\nOn {header(original, 'Date')}, {header(original, 'From')} wrote:\n{quoted}\n"
     to = recipients(args["to"]) if args.get("to") else to
@@ -583,6 +585,9 @@ def draft_message(args: dict, address: str, original=None) -> email.message.Emai
         draft["To"], draft["Subject"] = address_list(to), subject
         if cc:
             draft["Cc"] = address_list(cc)
+        if original is not None and mid:
+            draft["In-Reply-To"] = mid
+            draft["References"] = references
     except (ValueError, email.errors.HeaderParseError) as exc:
         raise MailError(f"the draft has an invalid header: {exc}") from None
     draft["Date"] = email.utils.formatdate(localtime=True)
