@@ -46,18 +46,17 @@ Loading the installed release SHALL NOT require a global Bun, npm, Python, .NET,
 
 ### Requirement: Short personal policy
 
-The always-applied policy SHALL contain only personal deviations: host-native interface verification, atomic commit checkpoints with task-owned staging, no implicit push, checks after a push, questions in Plannotator, structured commit transport, causal commit bodies, and durable storage for lasting work. It SHALL NOT route writing tasks to Simplified Technical English.
-
-Detailed commit instructions SHALL stay in their skill.
+The plugin SHALL keep its five always-applied rules. Repeated procedures SHALL become one-line pointers to the skill or note that owns them. The personal policy SHALL retain verified checkpoints, task-owned staging, explicit push authorization outside the named private notes backup exception, host-native checks, durable storage and other personal safeguards. It SHALL NOT route writing to Simplified Technical English.
 
 #### Scenario: Read global policy
 
 - **WHEN** OMP loads the plugin rules
 - **THEN** the personal policy does not route technical or scientific writing to an STE skill
 - **AND** it requires a commit after each coherent, verified unit of multi-step work
-- **AND** it permits staging only task-owned changes
-- **AND** it prohibits pushing without an explicit user request
-- **AND** it retains host-native interface verification, structured commit transport, and causal commit bodies without duplicating detailed skill guidance
+- **AND** it requires task-owned staging and explicit push authorization outside the named notes backup exception
+- **AND** it retains host-native verification and points to commit-policy for structured transport and causal bodies instead of repeating the procedure
+- **AND** it retains questions in Plannotator, checks after pushes, deliberate todo changes and truthful transferred task records
+- **AND** the documentation and plain-prose rules retain their distinct guidance
 
 #### Scenario: Preserve lasting work
 
@@ -361,7 +360,7 @@ Repository development and Git hooks SHALL use the pinned native toolchain on Li
 
 ### Requirement: Notes vault skills
 
-The plugin SHALL ship a `notes` skill and a `weekly-review` skill for the personal Obsidian vault `notes`. The `notes` skill SHALL direct agents to the vault's conventions note before they change the vault, and SHALL state how to reach, change and commit the vault from any working directory. The `weekly-review` skill SHALL direct agents to the vault's review checklist note. Neither skill SHALL restate the conventions or the checklist.
+The plugin SHALL ship `notes` and `weekly-review` for the Obsidian vault `notes`. The notes skill SHALL require reading the vault conventions before edits, explain how to reach and safely back up the vault, and link Workbench's API declaration. Weekly review SHALL point to the vault checklist and the notes skill's backup procedure. Neither skill SHALL restate vault conventions or the review checklist.
 
 #### Scenario: Discover the skills
 
@@ -373,38 +372,59 @@ The plugin SHALL ship a `notes` skill and a `weekly-review` skill for the person
 - **WHEN** a convention changes in the vault's conventions note
 - **THEN** agents follow the changed convention without a plugin release
 
+#### Scenario: Read the review model
+
+- **WHEN** a review needs data from Workbench
+- **THEN** the notes skill directs the agent to Workbench's API declaration and the review skill defers to the checklist for the review steps
+- **AND** neither skill sends the agent to Portfolio or Look ahead
+
+#### Scenario: Repository-native status question
+
+- **WHEN** someone asks about repository status without referring to the vault or an item handoff
+- **THEN** the `notes` skill does not claim that request by itself
+
+#### Scenario: Reuse the backup procedure
+
+- **WHEN** weekly review or another workflow such as booking needs to back up changes to notes
+- **THEN** it can link to one stable procedure in the notes skill without copying the procedure
+
 ### Requirement: Project handoff rule
 
-The plugin SHALL ship an always-applied handoff rule for papers, projects, supervisions, talks and topics in the notes vault. Agents SHALL link work through Workbench or find the matching note by repository URL, and read the note before work. Vault changes and commits SHALL follow the notes skill without duplicating its instructions. The rule SHALL NOT name a search mechanism for the vault.
+An always-applied rule SHALL direct the main session to read the item's handoff before work and link through Workbench when needed. Workbench automatically links a repository only when exactly one item matches. Subagents SHALL ask the main session to link. The rule SHALL defer to vault conventions for item kinds, including events, and to the notes skill for vault access and backup. It SHALL NOT duplicate the tool schema or name a vault search mechanism.
 
 #### Scenario: Start a repository session
 
-- **WHEN** OMP starts with the manager-installed personal plugin in a repository without loading the notes skill
-- **THEN** its system prompt contains the Project handoff rule
-- **AND** the rule directs the agent to link the session through the `workbench` tool, or to search the notes vault for the repository URL without the tool, and to read the matching note before work
-- **AND** Workbench returns the item's note with its `Resume here:` line, steps, waiting follow-ups and repository work
-- **AND** a session started in the item's repository uses its existing link
-- **AND** without the tool, the matching note is found by its `links` containing the repository URL
+- **WHEN** OMP starts with the installed personal plugin before the notes skill is loaded
+- **THEN** the system prompt contains the Project handoff rule
+- **AND** the main session uses the existing link and returned handoff when its repository uniquely matches an item
+- **AND** it reads the item note found through its repository URL when Workbench is unavailable
 
 #### Scenario: Work moves to another item
 
-- **WHEN** a session's work moves from one item to another
-- **THEN** the rule directs the agent to link the session to the other item with the `workbench` tool
+- **WHEN** work moves from one item to another
+- **THEN** the main session links the new item after updating the old handoff
+- **AND** a subagent requests the link instead of attempting it
 
 #### Scenario: The vault is reached in another way
 
 - **WHEN** the way to search the vault changes or one route stops working
-- **THEN** the rule needs no change, because it points to the notes skill for reaching the vault
+- **THEN** the rule needs no change because it points to the notes skill for reaching the vault
+
+#### Scenario: More than one item lists a repository
+
+- **WHEN** two or more items list the same repository
+- **THEN** the rule does not assume Workbench already linked the session
+- **AND** the main session identifies the intended item before linking and reads its handoff
 
 ### Requirement: Handoff line and the places of its facts
 
-Before finishing, agents SHALL rewrite the item's `Resume here:` line and put each fact it leaves out where `Conventions.md` says under Item notes. The handoff rule SHALL describe the line as how to pick the work up without duplicating the vault's rules for its content or the placement of facts.
+Before switching away or ending, agents SHALL rewrite the worked item's `Resume here:` line and place the facts it leaves out as directed by Item notes in `Conventions.md`. The rule SHALL describe the line as how to pick the work up without duplicating the vault's rules for what it holds or where other facts go.
 
 #### Scenario: Finish work with a matching note
 
-- **WHEN** a session finishes work on a paper, project, supervision, talk or topic with a matching vault note
-- **THEN** the rule directs the agent to rewrite the item's `Resume here:` line and put each fact it leaves out where `Conventions.md` says under Item notes
-- **AND** to follow the notes skill to change and commit the vault
+- **WHEN** a session finishes work on an item, including an event, with a matching vault note
+- **THEN** the rule directs it to rewrite `Resume here:` and place the facts it leaves out where Item notes in `Conventions.md` says
+- **AND** to follow the notes skill to change and back up the vault
 
 #### Scenario: The old line carries another session's work
 
@@ -415,6 +435,11 @@ Before finishing, agents SHALL rewrite the item's `Resume here:` line and put ea
 
 - **WHEN** `Conventions.md` changes how an item note resumes work or places facts
 - **THEN** the handoff rule directs the agent to those conventions without retaining a competing copy
+
+#### Scenario: Switch from a worked item
+
+- **WHEN** the main session is about to link another item after working on the current one
+- **THEN** it updates the current item's handoff before switching
 
 ### Requirement: Handoff without a matching note
 
@@ -433,7 +458,7 @@ Agents SHALL skip the handoff when no vault note matches the work. A search that
 
 ### Requirement: Persona trials skill
 
-The plugin SHALL ship a `persona-trials` skill for checking material or a product with agents that act as the people who will use it. The skill SHALL cover choosing between trials that read the material and trials that use the real thing, keeping agents free of the author's assumptions, finding what the trial environment provides that real users lack, protecting shared state, and confirming findings. It SHALL work on every native host platform.
+The plugin SHALL ship a `persona-trials` skill on all native hosts for requested trials and changed instructions people must follow. It SHALL distinguish reading and real trials, avoid leading prompts, account for ambient setup, protect shared state and require independent confirmation. It SHALL use an isolated supervised service with readiness and teardown when a trial needs a long-lived service.
 
 #### Scenario: Discover the skill
 
@@ -443,12 +468,18 @@ The plugin SHALL ship a `persona-trials` skill for checking material or a produc
 #### Scenario: Plan a trial
 
 - **WHEN** an agent plans persona trials for install instructions, a website, a research artifact or a document
-- **THEN** the skill tells it what each agent may see, how to describe a persona without the author's suspicions, and which findings to confirm independently before acting on them
+- **THEN** the skill says what each agent can see, how to set an unbiased persona and what to confirm independently
 
 #### Scenario: Report trial results in research
 
 - **WHEN** persona trial results could appear in a paper, a thesis or another research report
-- **THEN** the skill states that the results are not evidence about real users and must not be reported as a user study
+- **THEN** the skill states that they are not evidence about real users and must not be reported as a user study
+
+#### Scenario: Real trial needs a running application
+
+- **WHEN** a real trial needs a long-lived process to remain available while participants act
+- **THEN** the guidance starts a named service, checks readiness and shuts it down when done rather than blocking the controller in a foreground call
+- **AND** the setup and teardown affect only the trial's isolated state
 
 ### Requirement: Scoped vault runtime state
 
@@ -470,7 +501,7 @@ The plugin SHALL keep vault profiles, approvals, cached unlock keys, `bw` data a
 
 ### Requirement: Compare options skill
 
-The plugin SHALL ship a `compare-options` skill for deciding text that players see and visible design choices in game projects. The skill SHALL have the agent draft two to four options that differ in structure, drawn from how strong references handle the same situation, and ask which one to ship beside the current version and a way to reject all of them, with one option marked as recommended and its reason. Options SHALL state game behaviour only as observed in the running game.
+The plugin SHALL ship a `compare-options` skill for visible wording and design choices in any project. The full path SHALL present two to four distinct options, the current version, a way to reject all options and a reasoned recommendation. A separate short path SHALL cover small wording changes. Game behavior claims SHALL come from observing the running game or a recording of the same build.
 
 #### Scenario: Discover the skill
 
@@ -479,8 +510,14 @@ The plugin SHALL ship a `compare-options` skill for deciding text that players s
 
 #### Scenario: Word text inside other work
 
-- **WHEN** an agent writes the player-facing text of a known game issue while fixing a data error
-- **THEN** the skill directs it to present options with a marked recommendation in Plannotator before the text ships
+- **WHEN** an agent writes the visible text of a known issue while fixing it
+- **THEN** the skill directs it to present options with a recommendation in Plannotator before the text ships
+
+#### Scenario: Full review before publication
+
+- **WHEN** a comparison covers more than one sentence, a layout change, a visual design choice or a post about a project
+- **THEN** the skill directs the agent to use the full path rather than the short wording path
+- **AND** the final choice comes from the person, not a model reviewer
 
 ### Requirement: Checked recommendations
 
@@ -511,16 +548,16 @@ The `compare-options` skill SHALL have the agent name the open decision, its opt
 
 ### Requirement: References written by people
 
-The `compare-options` skill SHALL have the agent model wording on text that people wrote, such as large game wikis, look at how the game itself shows a thing for a visible design choice, take only structure from other game projects whose text agents wrote, and show only references that answer the decision's question.
+For full comparisons, the skill SHALL model wording on relevant references people wrote and use the actual product as a visual reference when applicable. It SHALL take only structure from examples whose wording agents wrote and show only references that answer the decision's question.
 
 #### Scenario: Draft a page another project has
 
-- **WHEN** an agent drafts a site's About page and another game project in the vault has one
-- **THEN** the skill directs it to take that page's structure and to model the wording on pages that people wrote
+- **WHEN** an agent drafts a site's About page and another project has a version written by agents
+- **THEN** the skill directs it to take that page's structure and model the wording on pages people wrote
 
 ### Requirement: Options shown in place
 
-The `compare-options` skill SHALL have the agent keep a comparison to what its decision needs, show each option in place with screenshots of the real page at the same widths, including a phone width and every width where the layout changes, and look at every screenshot for layout defects before showing it.
+The skill SHALL keep a comparison to what its decision needs and show the rendered context. Full comparisons SHALL show each option in place at matching relevant widths, including phone and layout-changing widths for responsive pages. The agent SHALL inspect each screenshot before showing it and verify the chosen option in its actual host after applying it.
 
 #### Scenario: Stray line break
 
@@ -529,8 +566,13 @@ The `compare-options` skill SHALL have the agent keep a comparison to what its d
 
 #### Scenario: A layout that changes with the width
 
-- **WHEN** an option's layout changes between a desktop and a phone width
+- **WHEN** a full comparison's layout changes between a desktop and a phone width
 - **THEN** the skill directs the agent to show screenshots at a phone width and at each width where the layout changes
+
+#### Scenario: A fixed-size native panel
+
+- **WHEN** a full comparison concerns a panel in a native app with no responsive page
+- **THEN** the options are shown in that panel or a representative preview, without inventing phone breakpoints
 
 ### Requirement: Composition checked before showing
 
@@ -568,11 +610,11 @@ The `compare-options` skill SHALL record current decisions in the repository's O
 
 ### Requirement: Earlier decisions as evidence
 
-The `compare-options` skill SHALL have the agent read earlier decisions from any project before drafting each decision. Decisions, specs and agent-written designs SHALL count as evidence that can be wrong or out of date.
+The skill SHALL have agents use relevant earlier decisions as evidence that can be wrong or out of date. Full comparisons SHALL consider relevant earlier decisions from any project. The short path SHALL check the project's written text rules and approved wording without requiring a reference search.
 
 #### Scenario: Prepare the next decision
 
-- **WHEN** an agent prepares a new comparison
+- **WHEN** an agent prepares a full comparison
 - **THEN** the skill directs it to search the project's specs and the notes vault for earlier decisions, also from other projects, and to say what transfers and what does not
 
 ### Requirement: Rounds after a rejection
@@ -586,27 +628,38 @@ The `compare-options` skill SHALL have the agent, when an answer rejects its opt
 
 ### Requirement: Subagents return options
 
-A subagent whose work includes text players see or a visible design choice SHALL receive the path of the `compare-options` skill and SHALL return that text as options without committing, pushing or deploying it.
+A subagent whose work includes visible wording or a design choice SHALL receive the `compare-options` skill path and return options without committing, pushing or deploying the choice.
 
 #### Scenario: Delegate work that includes player-facing text
 
-- **WHEN** an agent hands a subagent work that includes player-facing text
-- **THEN** the skill directs it to give the subagent the skill's path
-- **AND** the subagent returns the text as options and does not commit, push or deploy it
+- **WHEN** an agent delegates work that includes a player-facing label in a game
+- **THEN** it gives the subagent the skill's path
+- **AND** the subagent returns options and does not commit, push or deploy them
+
+#### Scenario: Delegate visible wording outside a game
+
+- **WHEN** an agent delegates work that includes a visible label or design choice in another project
+- **THEN** it gives the subagent the skill's path
+- **AND** the subagent returns options and does not commit, push or deploy them
 
 ### Requirement: Compare options rule
 
-The plugin SHALL ship an always-applied rule that sends text players see and visible design choices in game projects through the `compare-options` skill before they ship, including posts about the games, such as Ko-fi gallery items, and text written inside other work or by subagents.
+The plugin SHALL ship an always-applied one-line pointer to `compare-options` for visible wording and design choices in any project before they ship. The skill SHALL own its examples, including project posts and text within other or delegated work.
 
 #### Scenario: Load the rule
 
-- **WHEN** OMP starts a session or a subagent with the manager-installed personal plugin in any working directory
+- **WHEN** OMP starts a session or subagent with the manager-installed personal plugin in any working directory
 - **THEN** the system prompt carries the compare-options rule
 
 #### Scenario: Write a gallery item
 
-- **WHEN** an agent drafts the title and description of a Ko-fi gallery item about a game project
-- **THEN** the rule directs it to the `compare-options` skill before the item is posted
+- **WHEN** an agent drafts a gallery item about a game project
+- **THEN** the rule directs it to the `compare-options` skill before posting
+
+#### Scenario: Write a post about another project
+
+- **WHEN** an agent drafts a post about a non-game project
+- **THEN** the rule directs it to the `compare-options` skill before posting
 
 ### Requirement: Follow-up questions in Plannotator
 
@@ -638,12 +691,17 @@ The personal policy SHALL have agents ask for decisions, approvals and answers i
 
 ### Requirement: Checks after a push
 
-The personal policy SHALL have agents wait for the checks of a push and fix or report a failure.
+The personal policy SHALL have agents wait for the checks of a push and fix or report a failure when checks exist. A push to the private notes backup with no checks SHALL NOT require waiting for a check that does not exist.
 
 #### Scenario: A pushed branch fails its checks
 
 - **WHEN** an agent has pushed and a check fails
 - **THEN** the personal policy directs it to fix the failure or report it
+
+#### Scenario: The notes backup runs no checks
+
+- **WHEN** the private notes backup receives a push and has no checks
+- **THEN** the agent does not wait for a check
 
 ### Requirement: Notes hold current decisions
 
@@ -676,12 +734,12 @@ The Windows release gate SHALL accept an unsupported-operation termination refus
 
 ### Requirement: Vault commits from either machine
 
-The `notes` skill SHALL have agents commit all pending vault changes, not only their own, on whichever machine they work, after a pull with rebase, and push right away. It SHALL have them leave out files that another session or Obsidian changed in the last 15 minutes, because they may still be editing them. It SHALL have agents commit their own finished edits right away.
+The `notes` skill SHALL own the private vault backup procedure on both machines. After changing notes, agents SHALL synchronize with rebase while preserving pending edits, stage all eligible completed vault changes, run the ordinary secret-scanning hook, commit and push promptly. They SHALL exclude changes from another session or Obsidian within the last 15 minutes and leave out uncertain files.
 
 #### Scenario: Another session left changes
 
-- **WHEN** an agent commits the vault while another session's edit from an hour ago is pending
-- **THEN** the commit includes that edit
+- **WHEN** an agent commits the vault while another session's completed edit from an hour ago is pending
+- **THEN** the backup includes that edit
 
 #### Scenario: A file is still in work
 
@@ -691,7 +749,12 @@ The `notes` skill SHALL have agents commit all pending vault changes, not only t
 #### Scenario: The current session finished its edit
 
 - **WHEN** an agent finishes its own vault edit less than 15 minutes ago and no other session or Obsidian changed that file in the last 15 minutes
-- **THEN** the skill directs it to commit that finished edit right away
+- **THEN** the skill directs it to commit that finished edit promptly
+
+#### Scenario: Concurrent changes cannot be separated safely
+
+- **WHEN** a pending file may contain current edits from someone else or safe synchronization cannot preserve those edits
+- **THEN** the agent leaves the file untouched and reports any blockage rather than relying on its modification time alone
 
 ### Requirement: Efficient Windows release ownership queries
 
@@ -784,13 +847,13 @@ The always-applied personal policy SHALL require recording a transfer and its de
 
 ### Requirement: Checks in a fresh Tern session
 
-The always-applied personal policy SHALL forbid telling the person to restart OMP or to open a terminal in order to check something. It SHALL direct the agent to start a fresh session through Tern, observe the result there and end that session.
+The always-applied personal policy SHALL forbid asking the person to restart OMP or open a terminal for a check. It SHALL point to the `tern` skill for creating a fresh session, observing the result and ending that session.
 
 #### Scenario: A check needs a new environment
 
-- **WHEN** a session must confirm something that only a newly started session shows, such as a host variable set after it started
-- **THEN** the policy directs the agent to start a Tern session, observe the result and end the session
-- **AND** not to ask the person for a restart
+- **WHEN** a session must confirm something that only a newly started session shows
+- **THEN** the policy directs the agent to the Tern skill to start a session, observe the result and end it
+- **AND** it does not ask the person for a restart
 
 ### Requirement: Mail rule
 
@@ -874,3 +937,22 @@ The plugin SHALL ship the generated `openspec` router and its reference files un
 - **WHEN** OpenSpec 2.2.0's generated router is loaded with the workflow skills
 - **THEN** `/skill:openspec` loads the installed router and its referenced files resolve from the same installed skill tree
 - **AND** routing and fallback instructions obey the same invocation, initialization, archive and sync rules as the workflow skills
+
+### Requirement: Short wording comparison
+
+For one visible label, button caption or sentence that does not change layout, the skill SHALL use the short path. It SHALL present two or three proposed versions plus the current text, checked against written project text rules and approved wording. It SHALL use one question card and one screenshot at the usual width without requiring references or screenshots at multiple widths.
+
+#### Scenario: Revise one button caption
+
+- **WHEN** the caption changes without moving the layout
+- **THEN** the skill directs the agent to show two or three options plus the current text, a recommendation and one question card with one in-place screenshot at the usual width
+- **AND** it does not require a reference search or breakpoint captures
+
+### Requirement: Tern session skill
+
+The plugin SHALL ship a `tern` skill for creating, targeting, observing and closing Tern sessions. It SHALL distinguish session names from pane and block IDs, use on-demand Tern help and inspection instead of duplicating the CLI, and direct agents to close only the session they created for the check.
+
+#### Scenario: Verify skill and rule discovery in a new session
+
+- **WHEN** an agent checks a candidate plugin through a fresh Tern-managed OMP session
+- **THEN** it uses command help and Tern inspection to create and identify the intended session, observes loaded skills and rules there, and closes that session without closing a borrowed pane

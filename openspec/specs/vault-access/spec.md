@@ -29,11 +29,11 @@ The `vault` tool SHALL search entries and deliver field values without placing a
 
 ### Requirement: Redaction of delivered values
 
-The extension SHALL replace every delivered value of at least six characters, except usernames, with the label `[vault:<vault>/<entry>/<field>]` in tool results, in the context sent to the model and in the final provider payload. It SHALL block a tool call whose arguments contain a redacted value. The set of redacted values SHALL be shared by all sessions in the OMP process and SHALL be reloaded from existing delivery files at session start.
+The extension SHALL replace registered literal values of at least six characters, except usernames, with `[vault:<vault>/<entry>/<field>]` in hooked tool results, model context and provider payload fields. It SHALL block calls containing such a value. Registrations SHALL be shared in the OMP process and restored from existing deliveries at session start. Docs SHALL state what the hooks cannot redact.
 
 #### Scenario: A command prints a delivered value
 
-- **WHEN** a tool result contains a delivered password
+- **WHEN** a tool result contains a delivered password as literal text
 - **THEN** the saved result and the next provider request contain the label instead
 
 #### Scenario: A delivered username appears in output
@@ -44,21 +44,26 @@ The extension SHALL replace every delivered value of at least six characters, ex
 #### Scenario: Resume later the same day
 
 - **WHEN** a new OMP process starts while delivery files from earlier exist
-- **THEN** the secret values in those files are redacted again without a vault unlock
+- **THEN** the eligible literal values in those files are redacted again without a vault unlock
+
+#### Scenario: Read about redaction before using a file
+
+- **WHEN** an agent or a reader checks the tool description or README
+- **THEN** it does not promise redaction of short values, usernames, encoded forms, images or output outside the hooks
 
 ### Requirement: Private login and unlock
 
-The extension SHALL obtain server, email, master password, two-step codes and API keys only through OMP dialogs, with masked input for secrets. It SHALL pass passwords and keys to `bw` through child-only environment variables, never through arguments. Each vault SHALL use its own `bw` data directory under `~/.omp/vault/bw/<vault>/`. Without an interactive UI the tool SHALL fail with an error instead of asking for credentials in chat.
+The extension SHALL obtain server, email, master password, two-step codes and API keys only through OMP dialogs, masking secrets. Passwords and keys SHALL reach `bw` through child-only environment variables. Two-step codes SHALL reach `bw` only through child stdin after its code prompt. Each vault SHALL use its own `bw` data directory under `~/.omp/vault/bw/<vault>/`. Without a UI the tool SHALL fail instead of asking for credentials in chat.
 
 #### Scenario: First login with two-step login
 
-- **WHEN** a vault is used for the first time and the account requires a two-step code
-- **THEN** the extension asks for email, master password and one code, which is a YubiKey OTP, an authenticator code, or empty to request an email code
-- **AND** none of these reach the model, tool arguments or the saved session
+- **WHEN** a vault is used for the first time and requires a YubiKey OTP, authenticator code or emailed code
+- **THEN** the extension requests the code privately, using an empty answer to request email delivery
+- **AND** neither the master password nor the code reaches the model, tool arguments, the saved session or child process arguments
 
 #### Scenario: New-device verification
 
-- **WHEN** the server still demands a code after a valid two-step login
+- **WHEN** the server still demands a code after valid two-step login
 - **THEN** the extension asks for the account's personal API key and logs in with it
 - **AND** it unlocks with the master password afterwards
 
@@ -69,17 +74,27 @@ The extension SHALL obtain server, email, master password, two-step codes and AP
 
 ### Requirement: Unlock until midnight
 
-The extension SHALL store the session key and its expiry, the next local midnight, in the OS keystore after an unlock and reuse it until then. Once the expiry has passed, the next use SHALL lock the vault, delete the cached key and delete the vault's delivery files before asking again.
+The extension SHALL cache the unlock key until the next local midnight using the OS keystore where supported. The next use that detects expiry SHALL lock the vault and delete its key and delivery files before asking again. Session startup SHALL remove expired deliveries it finds. The tool and docs SHALL NOT imply that a timer deletes files at midnight.
 
 #### Scenario: Reuse within the day
 
-- **WHEN** a new OMP process uses an unlocked vault before midnight
-- **THEN** no prompt appears
+- **WHEN** a new OMP process on a host with a supported keystore uses a vault before its unlock expires
+- **THEN** no unlock prompt appears
 
 #### Scenario: Use after midnight
 
 - **WHEN** a vault is used after its cache expired
 - **THEN** the old delivery files are gone and the extension asks for the master password
+
+#### Scenario: Session starts after expiry
+
+- **WHEN** an OMP session starts and finds expired delivery files
+- **THEN** it removes them without requiring a vault request
+
+#### Scenario: Midnight passes during an idle session
+
+- **WHEN** no later session start, vault operation or explicit lock has occurred
+- **THEN** the tool's delivery instructions do not assert that the file has already been removed
 
 ### Requirement: Remembered entry approval
 
@@ -167,3 +182,18 @@ A search that finds no entry SHALL synchronize the vault and search once more be
 - **WHEN** the search finds no entry and the synchronization fails
 - **THEN** the tool reports the synchronization failure with its next step
 - **AND** it does not say that no entry matches
+
+### Requirement: Headless vault handoff
+
+The tool description SHALL say that the main session unlocks the vault and subagents can then deliver entries marked `Allow always`. A subagent that needs interactive approval or unlock SHALL hand the main session only the vault, item, field and purpose. The main session SHALL run `vault` and return only the usable path or operation result, never the secret. No dialog forwarding is provided.
+
+#### Scenario: Reuse a saved approval
+
+- **WHEN** a headless child requests a previously approved entry after a main session unlocked its vault
+- **THEN** `Allow always` lets it receive the path without opening a dialog
+
+#### Scenario: Handoff is needed
+
+- **WHEN** an item is not approved for headless delivery or the vault needs interactive unlock
+- **THEN** the description directs the subagent to hand off the non-secret request and the main session to run `vault` itself
+- **AND** the handoff does not grant approval, override a denial or carry a secret
