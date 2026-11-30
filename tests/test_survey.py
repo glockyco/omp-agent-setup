@@ -92,6 +92,16 @@ class SurveyTests(unittest.TestCase):
     def decisions(self):
         return {json.loads(line)["id"]: json.loads(line)["decision"] for line in (self.out / "screening.jsonl").read_text().splitlines()}
 
+    def run_command(self, index, *flags):
+        os.environ["RESEARCH_EVIDENCE_GATEWAY"] = json.dumps([sys.executable, str(Path(__file__).parent / "fixtures" / "fake_gateway.py")])
+        key = Path(self.directory.name) / "key"
+        key.write_text("k")
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            code = survey.main(["run", "q", "--dir", str(self.out), "--openalex-key-file", str(key), *flags], search=index)
+        self.assertEqual(code, 0)
+        return printed.getvalue().splitlines()
+
     def test_every_record_is_decided_and_one_without_abstract_stays_undecided(self):
         index = Index({
             ("openalex", "semantic", "d1"): [work("doi:1", "CORE a"), work("doi:2", "REL b"), work("doi:3", "c")],
@@ -111,6 +121,22 @@ class SurveyTests(unittest.TestCase):
         self.assertTrue(numbers["stopped"].startswith("saturation"))
         self.assertIn(("openalex", "cited", "W1"), index.calls)
         self.assertIn(("openalex", "related", "W1"), index.calls)
+
+    def test_exhaustive_search_stops_at_four_expansion_rounds_before_saturation(self):
+        chain = {("openalex", "semantic", "d1"): [work("doi:0a", "CORE seed")]}
+        for round_no in range(1, 6):
+            chain[("openalex", "citing", f"W{round_no - 1}a")] = [
+                work(f"doi:{round_no}{branch}", f"CORE {round_no}{branch}") for branch in "ab"
+            ]
+        index = Index(chain)
+        self.run_command(index, "--depth", "exhaustive")
+
+        numbers = json.loads((self.out / "coverage.json").read_text(encoding="utf-8"))
+        self.assertEqual([(r["round"], r["new_core"]) for r in numbers["rounds"]], [(0, 1), (1, 2), (2, 2), (3, 2), (4, 2)])
+        self.assertNotIn(("openalex", "citing", "W4a"), index.calls)
+        coverage = (self.out / "coverage.md").read_text(encoding="utf-8")
+        self.assertIn("| Ended because | the limit of 4 expansion rounds, before saturation |", coverage)
+        self.assertIn("supports no statement that something does not exist or is new", coverage)
 
     def test_expansion_round_screens_works_reached_by_most_core_works_first(self):
         index = Index({
@@ -282,15 +308,8 @@ class SurveyTests(unittest.TestCase):
             survey.first_json_object("no object here")
 
     def test_command_surveys_through_the_gateway_and_prints_each_step(self):
-        os.environ["RESEARCH_EVIDENCE_GATEWAY"] = json.dumps([sys.executable, str(Path(__file__).parent / "fixtures" / "fake_gateway.py")])
-        key = Path(self.directory.name) / "key"
-        key.write_text("k")
         index = Index({("openalex", "semantic", "d1"): [work("doi:1", "CORE a"), work("doi:2", "REL b")]})
-        printed = io.StringIO()
-        with contextlib.redirect_stdout(printed):
-            code = survey.main(["run", "q", "--dir", str(self.out), "--openalex-key-file", str(key)], search=index)
-        self.assertEqual(code, 0)
-        lines = printed.getvalue().splitlines()
+        lines = self.run_command(index)
         self.assertIn("Round 0: screening 2 records", lines)
         self.assertTrue(lines[-1].startswith("Done: 1 core and 1 related works."))
         self.assertEqual(self.decisions(), {"doi:1": "core", "doi:2": "related"})

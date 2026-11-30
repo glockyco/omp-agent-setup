@@ -34,6 +34,7 @@ export const SKILL_ASSETS = [
 	"skills/openspec/references/answers.md",
 	"skills/openspec/references/where-things-stand.md",
 	"skills/openspec/references/without-skills.md",
+	"skills/research-evidence/references/survey.md",
 	"skills/research-evidence/scripts/search_index.py",
 	"skills/research-evidence/scripts/survey.py",
 	"skills/research-evidence/scripts/fetch_pdf.py",
@@ -169,20 +170,20 @@ export function validateReleaseTree(root: string, platform = process.platform): 
 	}
 	if (existsSync(join(payload, "commands"))) findings.push("unexpected commands directory");
 	for (const asset of SKILL_ASSETS) {
-		if (!existsSync(join(payload, asset))) findings.push(`skill asset missing: ${asset}`);
-	}
-	// Every helper script must be a readable file, and executable where the platform has mode bits.
-	for (const asset of SKILL_ASSETS.filter(name => name.endsWith(".py"))) {
-		const helper = join(payload, asset);
-		if (!existsSync(helper)) continue;
+		const path = join(payload, asset);
+		if (!existsSync(path)) {
+			findings.push(`skill asset missing: ${asset}`);
+			continue;
+		}
 		try {
-			accessSync(helper, constants.R_OK);
-			if (!statSync(helper).isFile()) throw new Error("not a regular file");
+			accessSync(path, constants.R_OK);
+			const stats = statSync(path);
+			if (!stats.isFile()) throw new Error("not a regular file");
+			if (asset.endsWith(".py") && platform !== "win32" && (stats.mode & 0o111) === 0) {
+				findings.push(`skill asset is not executable: ${asset}`);
+			}
 		} catch (error) {
 			findings.push(`skill asset is not readable: ${asset} (${reason(error)})`);
-		}
-		if (platform !== "win32" && (statSync(helper).mode & 0o111) === 0) {
-			findings.push(`skill asset is not executable: ${asset}`);
 		}
 	}
 	for (const rule of RULES) {

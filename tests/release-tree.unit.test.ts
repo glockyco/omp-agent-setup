@@ -129,6 +129,12 @@ describe("release tree", () => {
 			/skill asset missing: skills\/openspec\/references\/answers.md/,
 		],
 		[
+			"missing survey reference",
+			(root: string) =>
+				rmSync(join(root, PAYLOAD, "skills", "research-evidence", "references", "survey.md")),
+			/skill asset missing: skills\/research-evidence\/references\/survey\.md/,
+		],
+		[
 			"missing skill",
 			(root: string) => rmSync(join(root, PAYLOAD, "skills", "commit-policy"), { recursive: true }),
 			/skill missing: commit-policy/,

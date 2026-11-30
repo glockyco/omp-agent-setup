@@ -709,6 +709,9 @@ class InstalledRelease(unittest.TestCase):
         path = self.install_path()
         cached = payload_files(path)
         self.assertEqual(OPENSPEC_REFERENCES.difference(cached), set())
+        survey_reference = "skills/research-evidence/references/survey.md"
+        self.assertIn(survey_reference, cached)
+        self.assertTrue(os.access(path / survey_reference, os.R_OK))
         self.assertEqual(cached, payload_files(REPOSITORY / PAYLOAD))
         for helper in (
             path / "skills/research-evidence/scripts/fetch_pdf.py",

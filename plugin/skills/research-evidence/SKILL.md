@@ -15,44 +15,9 @@ For metadata-only DOI verification or bibliography maintenance, verify authorita
 
 Never fabricate metadata. Never characterize a paper without reading the relevant full text.
 
-Questions about a topic, rather than about one work, start with the survey program in step 0.
+For topic coverage, including state of the art, prior art, novelty and publication volume, read `skill://research-evidence/references/survey.md` and run the survey before reading or reporting on the results. For individual works, use the evidence workflow below without loading the survey reference.
 
 When a step is blocked by something the person can remove, such as a vault approval, a missing key, a login or a host setting, stop that step and ask for exactly that. Never continue on a weaker source, a weaker copy or a search with less reach instead, because the result then looks complete when it is not.
-
-## 0. Survey a topic
-
-The survey program searches OpenAlex by meaning and by keyword and the newest arXiv works. Exhaustive searches also search Semantic Scholar's full text when its key is available. A small model screens the records against criteria derived from the question, and the program then follows the references, citing works, related works and similar works of every work that meets all criteria. It writes the corpus, the decisions, `kept.md` and `coverage.md` to the survey directory.
-
-Choose the depth by what the answer will claim:
-
-- `overview` maps a topic from what is found: the main lines of work, related work for a section, a first look. It takes about two minutes. Its report may say what exists, never what is missing.
-- `exhaustive` runs until a round adds almost nothing or 2,500 records are screened. A statement that nothing exists, that an idea is new or that a list is the state of the art needs a search that saturated. Search the exact claim as its own question, because a narrow question saturates and a broad one ends on the budget, and `coverage.md` then says that no such statement is supported.
-
-A second run on the same directory continues the first, so start with an overview and extend it when the question turns into one about what is missing.
-
-Keep the survey with the vault item it serves: in its repository's research folder, or in the item's folder of the synced documents, such as `Documents/Research_agenda/` in the SCCH OneDrive. Never use a temporary directory. Before you start, look in that folder for earlier surveys, which are directories holding `plan.json`, and read their `plan.json`, `kept.md` and `coverage.md`. Continue an earlier survey of the same question instead of starting a new one.
-
-Get the OpenAlex key file and, if the vault has one, the Semantic Scholar key file with `vault file` as described below. Then start the survey as a background job with `bash`, `async`, no timeout and this `notify`, so that a message from the person cannot stop it and its milestones wake you:
-
-```text
-command: <host Python 3> "<path of skill://research-evidence/scripts/survey.py>" run "<the question as asked>" --dir "<survey directory>" --openalex-key-file "<OpenAlex key file>" --depth overview [--s2-key-file "<Semantic Scholar key file>"] [--known doi:... arxiv:...]
-notify:  ^(Round \d+: \d+ new core|Done|Blocked|Stopped|Failed)
-```
-
-The program makes its model calls through `omp auth-gateway stdio`, which takes about half a minute to start. It prints each search and screening step, keeps `status.json` current and appends the steps to `progress.jsonl` in the survey directory. Tern's Research surveys widget shows the survey and lets the person stop it. A stopped or interrupted survey continues when the same command runs again.
-
-Pass works the person already knows with `--known`. The coverage numbers then show whether the search found them on its own.
-
-When the first round reports new core works, tell the person the most relevant ones, so that they can redirect the search early. When the run ends and the session runs in Tern, which sets `TERN_PANE`, open `kept.md` beside the chat with `tern open --preview "<survey directory>/kept.md"`.
-
-Afterwards:
-
-1. Read `plan.json` and check that the criteria match the question. If they do not, start over in a new directory with the question stated more precisely.
-2. Search the web for works the indexes may lack, such as the newest preprints and grey literature. Add the finds with `<host Python 3> "<path of survey.py>" add "<survey directory>" doi:... arxiv:... --openalex-key-file "<OpenAlex key file>"`.
-3. Read the core works in `kept.md` with steps 3 to 6. Drop off-topic ones, since the screening model favours recall.
-4. Quote `coverage.md` in the report: how the search was done, what each channel found and where it stopped. Phrase a gap as not found by these channels, and only after an exhaustive search. Say how much of each cited work was read, and by whom.
-
-A failed channel stops the program with the reason and the state `blocked`. Fix the cause or ask the person, and never report coverage from a run without that channel.
 
 ## 1. Search
 
@@ -66,7 +31,9 @@ https://dblp.org/search/publ/api?q=<title words>&format=json
 https://api.crossref.org/works/<doi>/transform/application/x-bibtex
 ```
 
-Run keyword searches, semantic searches and citation lists through the bundled helper, which paces requests, logs them and keeps the key out of logs: resolve `skill://research-evidence/scripts/search_index.py` and run `python3 "<path>" --help` for its modes. Direct searches from several agents get the network address throttled.
+Run keyword searches, semantic searches and citation lists through the bundled helper. It paces requests and logs them without the key, so several agents do not throttle the shared network address. Resolve `skill://research-evidence/scripts/search_index.py` to its installed filesystem path and run `"/path to Python/python" "/installed path/search_index.py" --help`.
+
+Use the actual path to the host's Python 3 executable and quote both paths. On native Windows, use the installed `python.exe`, not an app execution alias such as `python3`. In PowerShell, put `&` before the quoted executable path.
 
 A wrong DOI corrupts acquisition and citation traversal. Confirm that the resolved title and authors match before use.
 
@@ -74,10 +41,10 @@ A wrong DOI corrupts acquisition and citation traversal. Confirm that the resolv
 
 OpenAlex bills searches and lists against a daily budget. Semantic Scholar refuses almost every request without a key. Single-record lookups by DOI or OpenAlex ID cost nothing and need no key.
 
-1. Find the entry with `vault search private --query openalex` or `--query "semantic scholar"` and deliver its password with `vault file`. The result is the path of a private file.
-2. Pass that path to the helper with `--key-file`, or to the survey program. For a direct call, build the header inside the command: `curl -sS -H "Authorization: Bearer $(cat "<path>")" "<url>"`.
+1. Find the entry with `vault search private --query openalex` or `vault search private --query "semantic scholar"`. Use `vault file` to deliver its password in raw format. The result is a private file path.
+2. Pass the path to the search helper with `--key-file`. The helper reads the key from the file and sends it in a request header. Use the helper for keyed requests rather than expanding the key into a command argument.
 
-Never put a key into a URL, a tool argument or a log. The vault blocks a call that contains it. The first delivery of an entry needs the person's approval in an interactive session. If the vault holds no OpenAlex entry or refuses the delivery, stop and ask the person to add or approve the entry, and to allow it always when runs without a person need it. Without a Semantic Scholar key the survey runs without full-text search and says so.
+Never put a key into a URL, a tool argument, a child process argument or a log. The first delivery of an entry needs the person's approval in an interactive session. If the vault holds no OpenAlex entry or refuses the delivery, stop and ask the person to add or approve the entry, and to allow it always when runs without a person need it.
 
 ### Hosts that refuse scripted requests
 
@@ -114,12 +81,10 @@ Use this order:
 
 The published version precedes a repository manuscript. arXiv is a source for genuine preprints or a last resort.
 
-Run the readable bundled script explicitly with host-owned Python 3. Resolve
-`skill://research-evidence/scripts/fetch_pdf.py` to its installed filesystem path
-first, and quote that path (including spaces):
+Resolve `skill://research-evidence/scripts/fetch_pdf.py` to its installed filesystem path. Invoke it with the resolved host Python as in step 1:
 
 ```bash
-python3 "/installed cache/personal/skills/research-evidence/scripts/fetch_pdf.py" <key> --doi <doi> [--arxiv <id>] --out <path>
+"/path to Python/python" "/installed cache/personal/skills/research-evidence/scripts/fetch_pdf.py" <key> --doi <doi> [--arxiv <id>] --out <path>
 ```
 
 In native Windows PowerShell, use an explicit Python executable and the call operator:
@@ -129,10 +94,9 @@ In native Windows PowerShell, use an explicit Python executable and the call ope
 ```
 
 Use the actual resolved interpreter and script paths, not the example paths.
-Python is an acquisition prerequisite supplied by the host; plugin discovery
-does not require or install it. The helper uses only the Python standard library,
-needs no ambient Python packages, and does not depend on a patched shebang or
-Windows executable mode bits. Unix release assets retain their executable bits.
+Python is an acquisition prerequisite supplied by the host. Plugin discovery does not require or install it.
+The helper uses only the Python standard library and does not depend on a patched shebang or Windows executable mode bits.
+Unix release assets retain their executable bits.
 Take `UNPAYWALL_EMAIL` from the host environment only. If it is unset, do not set it in the command: stop and report the missing host configuration.
 
 The helper prints one of four results:
