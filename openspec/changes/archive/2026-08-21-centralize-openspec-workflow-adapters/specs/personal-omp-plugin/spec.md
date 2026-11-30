@@ -6,8 +6,6 @@ The plugin SHALL be the only tracked source of the generated OpenSpec workflow a
 
 A repository MAY still define a command or skill of the same name to override the plugin's, and SHALL do so only to express a repository-specific deviation.
 
-Rationale: identical generated files committed into repositories with their own formatting regimes acquire two owners and diverge. Three distinct contents already exist across nine roots that all report the same generator version.
-
 #### Scenario: Working in any repository
 
 - **WHEN** a session starts in a repository that uses the workflow

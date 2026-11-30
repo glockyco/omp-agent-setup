@@ -2,7 +2,7 @@
 
 ### Requirement: Documentation rule
 
-The plugin SHALL ship an always-applied documentation rule, separate from the personal policy and the plain-prose rule, for repository documentation such as READMEs, guides, runbooks and agent instructions. The rule SHALL require documentation to describe the current state. It SHALL direct facts to their source, evidence and history to the change record, and longer rationale to the change's design. It SHALL require finished one-time procedures to be deleted, and plans that change documentation to name what the reader needs rather than content to copy.
+The plugin SHALL ship an always-applied rule for repository documentation, including READMEs, guides, runbooks and agent instructions, separate from the personal policy and plain-prose rule. Documentation SHALL describe the current state, point to facts at their source, put evidence and history in the change record and keep longer rationale in the design. Delete completed one-time procedures. Plans SHALL state what the reader needs, not text to copy.
 
 #### Scenario: Load the rule
 

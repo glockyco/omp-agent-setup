@@ -70,7 +70,7 @@ Non-empty submitted annotations SHALL enter the originating conversation exactly
 
 ### Requirement: Owned review lifecycle
 
-Each session SHALL allow one pending review, while separate sessions SHALL operate independently. Annotation commands SHALL return control while the review is pending. Status SHALL identify the pending source and cancellation command. Dismissal, explicit cancellation, navigation, and shutdown SHALL release the owned process group and private snapshot without deleting user history or preferences. Browser closure MAY leave a review pending. `/plannotator-cancel` SHALL remain available to release that review without feedback. Automatic browser-tab-close dismissal SHALL NOT be required.
+Each session SHALL have at most one pending review and operate independently. Annotation commands SHALL return control while a review is pending. Status SHALL name its source and cancellation command. Dismissal, cancellation, navigation and shutdown SHALL release the owned process group and private snapshot without deleting history or preferences. A browser closure MAY leave the review pending and SHALL NOT require automatic dismissal. `/plannotator-cancel` SHALL release it without feedback.
 
 #### Scenario: Cancel one concurrent review
 
@@ -96,12 +96,19 @@ Each session SHALL allow one pending review, while separate sessions SHALL opera
 
 ### Requirement: Annotation-only local subprocess
 
-The adapter SHALL invoke only the stock `plannotator annotate <private snapshot.md> --json` CLI using an argument array. The workstation SHALL supply the on-demand, commit-pinned vendor package. The adapter SHALL NOT require a downstream client-lease patch, gate mode, review timeout, or fallback. Only non-empty `annotated` feedback SHALL reach OMP. `dismissed` and empty annotations SHALL produce notices without model turns. Failed processes, malformed output, and unexpected decisions, including `approved`, SHALL report errors without feedback. Invocation SHALL require a local interactive OMP session. The child SHALL use random loopback ports and the platform-native browser, with sharing disabled regardless of inherited Plannotator settings.
+The adapter SHALL invoke only the stock `plannotator annotate <private snapshot.md> --json` CLI with an argument array in a local interactive OMP session. The workstation SHALL supply the on-demand, commit-pinned vendor package. No downstream client-lease patch, gate mode, review timeout or fallback SHALL be required. The child SHALL use a random loopback port, the native browser and no sharing regardless of inherited settings.
 
 #### Scenario: Unexpected decision or process failure
 
 - **WHEN** the child fails or emits malformed JSON or an unexpected decision
 - **THEN** the adapter reports an error, cleans up owned resources, and injects no feedback
+- **AND** `approved` is an unexpected decision and never produces feedback
+
+#### Scenario: Return an annotation result
+
+- **WHEN** the child returns a valid annotation or dismissal
+- **THEN** only non-empty `annotated` feedback reaches OMP
+- **AND** `dismissed` and empty annotations produce notices without model turns
 
 #### Scenario: Inherited remote or sharing settings
 
