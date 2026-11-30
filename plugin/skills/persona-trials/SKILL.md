@@ -1,6 +1,6 @@
 ---
 name: persona-trials
-description: Check instructions, documents, websites, tools, research artifacts or prototypes with subagents that act as the people who will use them. Use when asked for persona, user or reviewer trials, or before publishing material that people outside the author must follow. Covers reading and real trials, unbiased prompts, environment audits, shared state and confirming findings.
+description: Run requested persona, user or reviewer trials, or check changed instructions that people must act on before publishing.
 ---
 
 # Persona trials
@@ -16,7 +16,7 @@ Run reading trials while the wording still changes, then real trials on the vers
 
 ## Write the prompts
 
-Put the environment, the rules and the report format in the shared context, and one persona in each task.
+Scope the trial before delegating. Give each independent trial its persona, environment and report format. Run trials that share mutable state in sequence.
 
 - Give the agent only what the person would see, in the order they would see it: the entry link, the pages it leads to, the downloaded files. Leave out the repository, the source, earlier reports and the reason for the trial.
 - Describe the persona by platform, prior knowledge, habits, patience, goal and starting state. Do not mention the problems you suspect, and do not ask leading questions about one step.
@@ -48,10 +48,9 @@ You act as one person using <material> for real. Your persona is in the task.
 
 ## Prepare a real trial
 
-- Audit what the trial machine provides that a real user lacks: tools installed during development, settings, caches, accounts, and paths you hand the agent instead of the way a user finds them. Remove them or set the starting state on purpose. A clean virtual machine, container, browser profile or user account is often the simplest way. When a trial cannot reach a suspected defect, test it directly, for example by removing the setting and observing the failure.
-- Map each user action to something the agent can do, and test the mapping before the trial: a command for a button, the browser tool for a website, a screenshot command for looking at the screen. Check that a program the user starts keeps running after the tool call returns. Some agent shells end background processes, so start long-running programs in the foreground with a long timeout.
-- Find side effects outside the trial, such as cloud sync, telemetry, email or shared databases, and avoid or contain them.
-- When trials share state, such as an installation, a save, a database or an account, run them one after another. Back up the state with a guard that refuses to delete anything without a backup. Reset the starting state before each trial, snapshot the result after it, and restore and compare at the end.
+- List what the trial machine provides that a reader lacks, such as installed tools, settings, caches and accounts. Choose the starting state in a disposable profile, folder, account or virtual machine. Do not clear real user settings or reuse borrowed tabs as the test environment.
+- Map each action to the host where the person would use it, such as the browser for a website. Check the mapping yourself. When a trial needs a process to stay available, start it as a named `bash` service with a readiness log or port. Observe readiness before sending work to the trial and stop the named service with `o2ctl services stop` afterwards. Use finite background jobs for commands that finish on their own.
+- Contain side effects such as cloud sync, telemetry, email and shared databases. Take snapshots of trial state when trials must start from the same point. Reset only the disposable state between trials and remove it when finished.
 
 ## Use the findings
 

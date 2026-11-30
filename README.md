@@ -16,7 +16,7 @@ omp plugin list
 
 Start a new OMP session to load the plugin. Use the plugin manager as the only installation path so OMP does not discover duplicate copies. Do not also pass `--extension` or `--plugin-dir`, or copy the plugin's rules or skills into your configuration.
 
-Install the external tools for the capabilities you use. Vault access needs the official Bitwarden CLI `bw` on PATH. The research helper and the mail server need Python 3, the mail server as `python` on PATH, and literature surveys need `omp` on PATH for their model calls. Language-server overrides in [plugin/lsp/lsp.json](plugin/lsp/lsp.json) need the corresponding server executables on PATH and matching project markers.
+Install the external tools for the capabilities you use. Vault access needs the official Bitwarden CLI `bw` on PATH. The research helper needs Python 3, and literature surveys need `omp` on PATH for their model calls. Language-server overrides in [plugin/lsp/lsp.json](plugin/lsp/lsp.json) need the corresponding server executables on PATH and matching project markers.
 
 In Tern, the [Research surveys plugin](tern/research-surveys/README.md) shows running and recent literature surveys in the widget bar. Tern installs it separately from OMP's plugin manager.
 
@@ -34,7 +34,7 @@ Start a new session afterwards. `/reload-plugins` does not load new extension mo
 
 ## Use the skills and workflows
 
-Ask OMP to create a commit, investigate research evidence, survey the literature on a topic, draft a paper section, check material with persona trials, [compare options](plugin/skills/compare-options/SKILL.md) for text that players see and visible design in game projects, work with the `notes` vault, or prepare its weekly review. The [skills](plugin/skills) describe when each workflow applies and its prerequisites. The [rules](plugin/rules) apply across sessions and cover commits, prose, documentation, comparisons, project handoffs and reading mail.
+Ask OMP to create a commit, investigate evidence, draft a paper section, run persona trials, [compare visible wording or design options](plugin/skills/compare-options/SKILL.md), work with the `notes` vault, or prepare its weekly review. The [skills](plugin/skills) explain their workflows and prerequisites. The [rules](plugin/rules) apply across sessions.
 
 Ask OMP to propose, explore, apply, update, sync, or archive an OpenSpec change. To load a workflow by name, type `/skill:openspec-<name>`, for example `/skill:openspec-propose`. Use `/skill:openspec` for help choosing a workflow. The [generated skills](plugin/skills) describe each workflow.
 
@@ -55,8 +55,6 @@ OMP manages the installed plugin cache and registry, authentication, sessions, a
 `personal_commit` verifies the work tree before previewing, creating or amending a local commit. Stage changes before committing. Use `personal_commit --help` for inputs and the [commit policy](plugin/skills/commit-policy/SKILL.md) for message and push rules.
 
 The `vault` tool gives agents secrets from Bitwarden vaults without the values entering the conversation. The `scch` vault is SCCH's Vaultwarden. Any other vault name asks for its server on first use. The agent searches entry names and asks for a field, and the tool writes the value to a private file under `~/.omp/vault/files/` and returns its path. The first use of each entry asks you to allow it always, once, or deny it. Login, two-step codes and unlock happen in masked OMP prompts. The unlock lasts until local midnight and is kept in Windows DPAPI or the macOS Keychain. Delivered values are replaced with `[vault:...]` labels in tool results and in everything sent to the model provider. Values inside images or encodings such as base64 are not recognized, and a tool that saves its own output before OMP's result hook runs can keep a value on disk. The extension does not sandbox same-user code, which can read the delivery files.
-
-The `mail` MCP server lets agents search and read mail and save drafts, and has no way to send. On Windows it reads the SCCH mailbox through classic Outlook. Private mail comes from Fastmail through the read-only token at `~/.config/credentials/fastmail-token`. `~/.config/omp-mail/config.json` can list `serviceAddresses`, glob patterns of addresses whose mail searches leave out by default. The server marks mail text as written by its sender, and when a mailbox can't be reached it says where the mail is still available.
 
 ## Validate OpenSpec in another repository
 
