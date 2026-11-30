@@ -11,45 +11,71 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from release_gate import OwnedTree, Profile, Terminal, language_servers_started, stop_spawned_process, windows_processes
+from release_gate import OwnedTree, Profile, Terminal, WindowsProcesses, language_servers_started, stop_spawned_process
 
 
 class TerminalTests(unittest.TestCase):
-    def test_windows_process_snapshot_refreshes_creation_identity_without_subprocesses(self):
-        iterator = Mock(side_effect=[
-            [SimpleNamespace(info={"pid": 10, "ppid": 1, "create_time": 100.0})],
-            [SimpleNamespace(info={"pid": 10, "ppid": 2, "create_time": 200.0})],
-        ])
-        with patch.dict(sys.modules, {"psutil": SimpleNamespace(process_iter=iterator)}), patch(
+    @staticmethod
+    def fake_psutil(parents, times):
+        class NoSuchProcess(Exception):
+            pass
+
+        class AccessDenied(Exception):
+            pass
+
+        def process(pid):
+            def create_time():
+                value = times[pid]
+                if isinstance(value, type) and issubclass(value, Exception):
+                    raise value()
+                return value
+            return SimpleNamespace(create_time=create_time)
+
+        ppid_map = Mock(return_value=parents)
+        process = Mock(side_effect=process)
+        platform = SimpleNamespace(ppid_map=ppid_map)
+        module = SimpleNamespace(_psplatform=platform, Process=process,
+                                 NoSuchProcess=NoSuchProcess, AccessDenied=AccessDenied)
+        return module, ppid_map, process
+
+    def test_windows_process_snapshot_reads_parents_once_and_times_on_demand(self):
+        module, ppid_map, process = self.fake_psutil({1: 0, 10: 1, 11: 1, 20: 2}, {1: 50.0, 10: 100.0, 11: 90.0})
+        with patch.dict(sys.modules, {"psutil": module, "psutil._psplatform": module._psplatform}), patch(
             "release_gate.subprocess.run", side_effect=AssertionError("snapshot spawned a process")
         ):
-            self.assertEqual(windows_processes(), {10: {"pid": 10, "parent": 1, "created": 100.0}})
-            self.assertEqual(windows_processes(), {10: {"pid": 10, "parent": 2, "created": 200.0}})
-        self.assertEqual(iterator.cache_clear.call_count, 2)
-        self.assertEqual(iterator.call_args.args, (["pid", "ppid", "create_time"],))
+            rows = WindowsProcesses()
+            self.assertEqual(sorted(rows.children({1})), [10, 11])
+            self.assertEqual(rows.created(10), 100.0)
+            self.assertEqual(rows.created(10), 100.0)
+            self.assertIsNone(rows.created(99))
+        ppid_map.assert_called_once()
+        self.assertEqual([call.args for call in process.call_args_list], [(10,)])
 
     def test_windows_process_snapshot_keeps_query_failures_visible(self):
-        for info in (
-            {"pid": 10, "ppid": None, "create_time": 100.0},
-            {"pid": 10, "ppid": 1, "create_time": None},
-        ):
-            iterator = Mock(return_value=[SimpleNamespace(info=info)])
-            with self.subTest(info=info), patch.dict(sys.modules, {"psutil": SimpleNamespace(process_iter=iterator)}):
-                with self.assertRaisesRegex(AssertionError, "query denied for PID 10"):
-                    windows_processes()
-        iterator = Mock(side_effect=OSError("snapshot failed"))
-        with patch.dict(sys.modules, {"psutil": SimpleNamespace(process_iter=iterator)}):
+        times = {}
+        module, _, _ = self.fake_psutil({10: 1, 11: 1}, times)
+        times.update({10: module.AccessDenied, 11: module.NoSuchProcess})
+        with patch.dict(sys.modules, {"psutil": module, "psutil._psplatform": module._psplatform}):
+            rows = WindowsProcesses()
+            with self.assertRaisesRegex(AssertionError, "query denied for PID 10"):
+                rows.created(10)
+            self.assertIsNone(rows.created(11))
+        failing = SimpleNamespace(_psplatform=SimpleNamespace(ppid_map=Mock(side_effect=OSError("snapshot failed"))))
+        with patch.dict(sys.modules, {"psutil": failing, "psutil._psplatform": failing._psplatform}):
             with self.assertRaisesRegex(OSError, "snapshot failed"):
-                windows_processes()
+                WindowsProcesses()
 
     @unittest.skipUnless(os.name == "nt", "native Windows process snapshot")
-    def test_native_windows_snapshot_matches_current_process_without_shell(self):
+    def test_native_windows_snapshot_matches_current_process_quickly(self):
+        started = time.monotonic()
         with patch("release_gate.subprocess.run", side_effect=AssertionError("snapshot spawned a process")):
-            first = windows_processes()[os.getpid()]
-            second = windows_processes()[os.getpid()]
+            rows = WindowsProcesses()
+            first = rows.created(os.getpid())
+            second = WindowsProcesses().created(os.getpid())
         self.assertEqual(first, second)
-        self.assertEqual(first["parent"], os.getppid())
-        self.assertGreater(first["created"], 0)
+        self.assertEqual(rows.parents[os.getpid()], os.getppid())
+        self.assertGreater(first, 0)
+        self.assertLess(time.monotonic() - started, 2)
 
     def test_completed_conpty_reader_releases_handles_without_cancelling_io(self):
         terminal = Terminal.__new__(Terminal)
@@ -313,24 +339,26 @@ class TerminalTests(unittest.TestCase):
         tree = OwnedTree.__new__(OwnedTree)
         tree.pid = 10
         tree.identities = {10: "old", 11: "child"}
-        rows = {10: {"pid": 10, "parent": 0, "created": "reused"},
-                11: {"pid": 11, "parent": 10, "created": "child"}}
-        with patch("release_gate.windows_processes", return_value=rows):
+        module, _, _ = self.fake_psutil({10: 0, 11: 10}, {10: "reused", 11: "child"})
+        with patch.dict(sys.modules, {"psutil": module, "psutil._psplatform": module._psplatform}):
             self.assertEqual(tree.survivors(), [11])
 
     def test_windows_ancestry_rejects_processes_older_than_their_apparent_parent(self):
         tree = OwnedTree.__new__(OwnedTree)
         tree.pid = 10
         tree.identities = {}
-        rows = {
-            10: {"pid": 10, "parent": 1, "created": "2026-10-26T02:00:00.0000000Z"},
-            11: {"pid": 11, "parent": 10, "created": "2026-10-26T01:00:00.0000000Z"},
-            12: {"pid": 12, "parent": 11, "created": "2026-10-26T04:00:00.0000000Z"},
-            13: {"pid": 13, "parent": 10, "created": "2026-10-26T03:00:00.0000000Z"},
-            14: {"pid": 14, "parent": 13, "created": "2026-10-26T04:00:00.0000000Z"},
-            15: {"pid": 15, "parent": 13, "created": "2026-10-26T02:00:00.0000000Z"},
+        times = {
+            10: "2026-10-26T02:00:00.0000000Z",
+            11: "2026-10-26T01:00:00.0000000Z",
+            12: "2026-10-26T04:00:00.0000000Z",
+            13: "2026-10-26T03:00:00.0000000Z",
+            14: "2026-10-26T04:00:00.0000000Z",
+            15: "2026-10-26T02:00:00.0000000Z",
         }
-        with patch("release_gate.os.name", "nt"), patch("release_gate.windows_processes", return_value=rows):
+        module, _, _ = self.fake_psutil({10: 1, 11: 10, 12: 11, 13: 10, 14: 13, 15: 13}, times)
+        with patch("release_gate.os.name", "nt"), patch.dict(
+            sys.modules, {"psutil": module, "psutil._psplatform": module._psplatform}
+        ):
             tree.remember()
         self.assertEqual(set(tree.identities), {10, 13, 14})
 

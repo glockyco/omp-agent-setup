@@ -115,22 +115,34 @@ def omp_binary():
 
 
 
-def windows_processes():
-    # Native process snapshots avoid starting PowerShell for each ownership check.
-    import psutil
+class WindowsProcesses:
+    """One parent snapshot, with creation times read only for the PIDs asked about."""
 
-    # process_iter caches Process objects, including creation times. Refresh them
-    # so PID reuse cannot inherit a previous snapshot's identity.
-    psutil.process_iter.cache_clear()
-    rows = {}
-    for process in psutil.process_iter(["pid", "ppid", "create_time"]):
-        info = process.info
-        if info["ppid"] is None or info["create_time"] is None:
-            raise AssertionError(f"owned process query denied for PID {info['pid']}")
-        rows[info["pid"]] = {
-            "pid": info["pid"], "parent": info["ppid"], "created": info["create_time"],
-        }
-    return rows
+    def __init__(self):
+        import psutil
+        from psutil import _psplatform
+
+        self.psutil = psutil
+        # Process.ppid() rebuilds the whole parent map on Windows for every call,
+        # so reading it per process makes one snapshot quadratic in the process count.
+        self.parents = _psplatform.ppid_map()
+        self.times = {}
+
+    def created(self, pid):
+        """Creation time, or None when the PID is not in the snapshot or has exited."""
+        if pid not in self.parents:
+            return None
+        if pid not in self.times:
+            try:
+                self.times[pid] = self.psutil.Process(pid).create_time()
+            except self.psutil.NoSuchProcess:
+                self.times[pid] = None
+            except self.psutil.AccessDenied:
+                raise AssertionError(f"owned process query denied for PID {pid}") from None
+        return self.times[pid]
+
+    def children(self, parents):
+        return [pid for pid, parent in self.parents.items() if parent in parents]
 
 
 class OwnedTree:
@@ -144,25 +156,24 @@ class OwnedTree:
     def remember(self):
         if os.name != "nt":
             return
-        rows = windows_processes()
-        root = rows.get(self.pid)
-        if not self.identities and root:
-            self.identities[self.pid] = root["created"]
-        pending = {pid for pid, created in self.identities.items()
-                   if pid in rows and rows[pid]["created"] == created}
+        rows = WindowsProcesses()
+        if not self.identities and rows.created(self.pid) is not None:
+            self.identities[self.pid] = rows.created(self.pid)
+        pending = {pid for pid, created in self.identities.items() if rows.created(pid) == created}
         while pending:
             # ParentProcessId survives parent exit and can name a reused PID.
-            children = {pid for pid, row in rows.items() if row["parent"] in pending
-                        and row["created"] >= rows[row["parent"]]["created"]
-                        and pid not in self.identities}
-            for pid in children:
-                self.identities[pid] = rows[pid]["created"]
+            children = set()
+            for pid in rows.children(pending):
+                created = rows.created(pid)
+                if (pid not in self.identities and created is not None
+                        and created >= rows.created(rows.parents[pid])):
+                    self.identities[pid] = created
+                    children.add(pid)
             pending = children
 
     def survivors(self):
-        rows = windows_processes()
-        return [pid for pid, created in self.identities.items()
-                if pid in rows and rows[pid]["created"] == created]
+        rows = WindowsProcesses()
+        return [pid for pid, created in self.identities.items() if rows.created(pid) == created]
 
     def taskkill(self, pid, force):
         if pid not in self.survivors():
