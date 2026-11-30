@@ -196,9 +196,9 @@ class OwnedTree:
                 return
             if not alive and ("not found" in lowered or "no running instance" in lowered):
                 return
-            if all(reason.strip().lower().rstrip(".") == "the operation attempted is not supported"
-                   for reason in reasons) and "denied" not in lowered:
-                # Windows can refuse termination while the owned process exits.
+            exiting = ("the operation attempted is not supported", "the parameter is incorrect")
+            if all(reason.strip().lower().rstrip(".") in exiting for reason in reasons) and "denied" not in lowered:
+                # Windows refuses termination with these reasons while the owned process exits.
                 deadline = time.monotonic() + 1.0
                 while alive and time.monotonic() < deadline:
                     time.sleep(.05)
