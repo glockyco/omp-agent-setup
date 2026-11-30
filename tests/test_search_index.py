@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Importing the helper must not write __pycache__ into the plugin payload or
@@ -311,24 +312,27 @@ class SharedPacingTests(unittest.TestCase):
         ordered = [kind for kind, _ in sorted(events, key=lambda e: e[1])]
         self.assertEqual(ordered, ["start", "end", "start", "end"])
 
-    def test_heavy_contention_on_the_pacing_lock_never_fails_a_search(self):
-        # On Windows a lock file another process is still deleting refuses creation with an access error.
-        program = (
-            "import importlib.util, sys; from pathlib import Path; sys.dont_write_bytecode = True\n"
-            "spec = importlib.util.spec_from_file_location('s', sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
-            "pacer = m.Pacer(Path(sys.argv[2]), sleep=lambda seconds: None)\n"
-            "for _ in range(300): pacer.wait_turn('crossref')\n"
-        )
+    def test_a_lock_still_being_deleted_on_windows_counts_as_held(self):
+        # Windows refuses to create a file whose deletion by another process is still pending.
+        real_open = os.open
+        refusals = [PermissionError(13, "Permission denied"), FileNotFoundError(2, "No such file")]
+
+        def pending_delete(path, flags, *rest):
+            if refusals and path.endswith(".lock"):
+                raise refusals.pop(0)
+            return real_open(path, flags, *rest)
+
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "pace"
-            state.mkdir()
-            processes = [
-                subprocess.Popen([sys.executable, "-c", program, str(SCRIPT), str(state)], stderr=subprocess.PIPE, text=True)
-                for _ in range(6)
-            ]
-            for process in processes:
-                _, error = process.communicate(timeout=60)
-                self.assertEqual(process.returncode, 0, error)
+            clock = Clock()
+            pacer = search_index.Pacer(Path(directory), now=clock.now, sleep=clock.sleep)
+            with unittest.mock.patch.object(search_index.os, "name", "nt"), \
+                    unittest.mock.patch.object(search_index.os, "open", pending_delete):
+                self.assertEqual(pacer.exclusive("pace-crossref", lambda: None), None)
+            self.assertEqual(clock.sleeps, [0.05, 0.05])
+            with unittest.mock.patch.object(search_index.os, "name", "posix"), \
+                    unittest.mock.patch.object(search_index.os, "open", side_effect=PermissionError(13, "denied")):
+                with self.assertRaises(PermissionError):
+                    pacer.exclusive("pace-crossref", lambda: None)
 
 
 if __name__ == "__main__":
