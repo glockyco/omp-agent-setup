@@ -38,6 +38,7 @@ test("real native generation/check preserves all checkout bytes and non-OpenSpec
 	const root = fixture();
 	put(root, "plugin/package.json", "{}");
 	put(root, "plugin/skills/personal/SKILL.md", "not generated");
+	put(root, "plugin/commands/opsx-propose.md", "retired");
 	put(root, "openspec/config.yaml", readFileSync(join(repository, "openspec/config.yaml"), "utf8"));
 	const mirrors = new Map<string, string>();
 	const version = JSON.parse(readFileSync(join(repository, "package.json"), "utf8")).devDependencies[
@@ -50,8 +51,57 @@ test("real native generation/check preserves all checkout bytes and non-OpenSpec
 		put(root, path, content.replaceAll(version, "0.0.0"));
 	}
 	// Stale mirrors fail before trying the CLI, even when no executable is available.
-	expect(await openspecAdapters(root, "check", join(root, "unavailable-cli.js"))).toHaveLength(5);
-	expect(await openspecAdapters(root, "sync", cli)).toEqual([]);
+	expect(await openspecAdapters(root, "check", [join(root, "unavailable-cli.js")])).toHaveLength(5);
+	expect(await openspecAdapters(root, "sync", ["node", cli])).toEqual([]);
+	const skillRoot = join(root, "plugin/skills");
+	const generated = [
+		"openspec",
+		"openspec-apply-change",
+		"openspec-archive-change",
+		"openspec-explore",
+		"openspec-propose",
+		"openspec-sync-specs",
+		"openspec-update-change",
+	];
+	expect(readdirSync(skillRoot).sort()).toEqual([...generated, "personal"]);
+	expect(readdirSync(join(skillRoot, "openspec/references")).sort()).toEqual([
+		"answers.md",
+		"where-things-stand.md",
+		"without-skills.md",
+	]);
+	expect(existsSync(join(root, "plugin/commands"))).toBe(false);
+	for (const skill of generated) {
+		for (const entry of readdirSync(join(skillRoot, skill), {
+			recursive: true,
+			withFileTypes: true,
+		})) {
+			if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+			const text = readFileSync(join(entry.parentPath, entry.name), "utf8");
+			expect(text).not.toMatch(/\/opsx[-:]/);
+			expect(text).not.toContain("openspec init");
+			for (const match of text.matchAll(/\/skill:([\w-]+)/g))
+				expect(generated).toContain(match[1] ?? "");
+		}
+		const text = readFileSync(join(skillRoot, skill, "SKILL.md"), "utf8");
+		expect(text).toContain("without OpenSpec");
+		expect(text).toContain("existing registered store");
+		expect(text).toContain("stop before writing");
+	}
+	for (const file of ["openspec-archive-change/SKILL.md", "openspec/references/without-skills.md"]) {
+		const text = readFileSync(join(skillRoot, file), "utf8");
+		expect(text).not.toMatch(/\bmv\s|--skip-specs|--no-validate/);
+		expect(text).toContain("report that count and stop before syncing specs or archiving");
+		expect(text).toContain('`openspec archive "<name>" --json` with the same selected-root flags');
+		expect(text).toContain("Do not ask for an override.");
+		expect(text).toContain("`archive_confirmation_required` for spec updates");
+		expect(text).toContain("Only if the count is still zero, rerun with `--yes`");
+	}
+	for (const file of ["openspec-sync-specs/SKILL.md", "openspec/references/without-skills.md"]) {
+		const text = readFileSync(join(skillRoot, file), "utf8");
+		expect(text).not.toContain("`openspec validate --specs`");
+		expect(text).toContain("`openspec validate --specs --strict` with the same selected-root flags");
+		expect(text).toMatch(/validation fail(?:s|ure)[^\n]+(?:stop|Do not archive)/i);
+	}
 	for (const [path, content] of mirrors)
 		expect(readFileSync(join(root, path), "utf8")).toBe(content);
 	async function git(args: string[]): Promise<string> {
@@ -86,7 +136,7 @@ test("real native generation/check preserves all checkout bytes and non-OpenSpec
 		return result;
 	}
 	const before = snapshot(root);
-	expect(await openspecAdapters(root, "check", cli)).toEqual([]);
+	expect(await openspecAdapters(root, "check", ["node", cli])).toEqual([]);
 	expect(snapshot(root)).toEqual(before);
 	expect(await git(["status", "--porcelain"])).toBe("");
 	expect(readFileSync(join(root, "plugin/skills/personal/SKILL.md"), "utf8")).toBe("not generated");
@@ -127,7 +177,44 @@ function artifactBytes(root: string): Record<string, string> {
 	return bytes;
 }
 
-test("prospective archive rejects an overlong requirement accepted by strict delta validation", async () => {
+test("archive JSON distinguishes incomplete tasks from spec update confirmation", () => {
+	const root = fixture();
+	artifacts(root);
+	openChange(root, "archive-guard", "The fixture SHALL preserve the archive gate.");
+	const tasksPath = "openspec/changes/archive-guard/tasks.md";
+	function archive(...flags: string[]) {
+		const result = Bun.spawnSync(["node", cli, "archive", "archive-guard", "--json", ...flags], {
+			cwd: root,
+			env: { ...process.env, CI: "1", OPENSPEC_TELEMETRY: "0" },
+		});
+		return { code: result.exitCode, body: JSON.parse(result.stdout.toString()) };
+	}
+
+	const initial = artifactBytes(root);
+	const incomplete = archive();
+	expect(incomplete.code).not.toBe(0);
+	expect(incomplete.body.status[0].code).toBe("archive_tasks_incomplete");
+	expect(artifactBytes(root)).toEqual(initial);
+	put(root, tasksPath, readFileSync(join(root, tasksPath), "utf8").replace("[ ]", "[x]"));
+	const finished = artifactBytes(root);
+	const confirmation = archive();
+	expect(confirmation.code).not.toBe(0);
+	expect(confirmation.body.status[0].code).toBe("archive_confirmation_required");
+	expect(artifactBytes(root)).toEqual(finished);
+	expect(archive("--yes").code).toBe(0);
+	expect(readFileSync(join(root, "openspec/specs/fixture/spec.md"), "utf8")).toContain(
+		"Requirement: archive-guard",
+	);
+});
+
+function strictActive(root: string) {
+	return Bun.spawnSync(["node", cli, "validate", "--all", "--strict", "--no-interactive"], {
+		cwd: root,
+		env: { ...process.env, CI: "1", OPENSPEC_TELEMETRY: "0" },
+	});
+}
+
+test("strict active validation rejects an overlong MODIFIED requirement before archive", () => {
 	const root = fixture();
 	artifacts(root);
 	openChange(root, "overlong", "The fixture SHALL retain its behavior.");
@@ -143,14 +230,66 @@ test("prospective archive rejects an overlong requirement accepted by strict del
 			),
 	);
 	const before = artifactBytes(root);
-	const active = Bun.spawn(["node", cli, "validate", "--all", "--strict", "--no-interactive"], {
-		cwd: root,
-		env: { ...process.env, CI: "1", OPENSPEC_TELEMETRY: "0" },
-		stdout: "inherit",
-		stderr: "inherit",
-	});
-	expect(await active.exited).toBe(0);
-	expect(await checkOpenSpec(repository, root, ".", cli)).not.toBe(0);
+	const active = strictActive(root);
+	expect(active.exitCode).not.toBe(0);
+	expect(`${active.stdout}${active.stderr}`).toMatch(/MODIFIED.+500/);
+	expect(artifactBytes(root)).toEqual(before);
+});
+
+test.each([
+	["WHEN", /^- \*\*WHEN\*\*.+\n/m, "", /scenario.+missing.+WHEN/i],
+	["THEN", /^- \*\*THEN\*\*.+\n/m, "", /scenario.+missing.+THEN/i],
+	[
+		"delta heading",
+		/^## ADDED Requirements/m,
+		"## DEPRECATED Requirements",
+		/DEPRECATED Requirements/,
+	],
+] as const)(
+	"strict active validation rejects missing or invalid %s",
+	(_name, anchor, replacement, diagnostic) => {
+		const root = fixture();
+		artifacts(root);
+		openChange(root, "invalid-delta", "The fixture SHALL retain its behavior.");
+		const delta = "openspec/changes/invalid-delta/specs/fixture/spec.md";
+		put(root, delta, readFileSync(join(root, delta), "utf8").replace(anchor, replacement));
+		const before = artifactBytes(root);
+		const active = strictActive(root);
+		expect(active.exitCode).not.toBe(0);
+		expect(`${active.stdout}${active.stderr}`).toMatch(diagnostic);
+		expect(artifactBytes(root)).toEqual(before);
+	},
+);
+
+test("prospective archive rejects a new main spec with a placeholder Purpose", () => {
+	const root = fixture();
+	artifacts(root);
+	openChange(root, "missing-purpose", "The fixture SHALL document a new capability.");
+	const delta = join(root, "openspec/changes/missing-purpose/specs");
+	mkdirSync(join(delta, "new-capability"));
+	cpSync(join(delta, "fixture/spec.md"), join(delta, "new-capability/spec.md"));
+	rmSync(join(delta, "fixture"), { recursive: true });
+
+	const before = artifactBytes(root);
+	const active = strictActive(root);
+	expect(active.exitCode).toBe(0);
+	const prospective = Bun.spawnSync(
+		["node", "--input-type=module", "--eval", workflowGate(repository)],
+		{
+			cwd: root,
+			env: {
+				...process.env,
+				GITHUB_WORKSPACE: root,
+				OPENSPEC_ROOT: ".",
+				OPENSPEC_CLI: cli,
+				OPENSPEC_PROSPECTIVE: "1",
+			},
+		},
+	);
+	expect(prospective.exitCode).not.toBe(0);
+	expect(prospective.stdout.toString()).toMatch(/Change 'missing-purpose' archived/);
+	expect(prospective.stderr.toString()).toMatch(/validate --specs --strict.+failed/);
+	expect(prospective.stderr.toString()).toMatch(/Purpose section is still a placeholder/);
 	expect(artifactBytes(root)).toEqual(before);
 });
 

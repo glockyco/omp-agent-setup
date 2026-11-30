@@ -6,17 +6,27 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { openspecMirrors } from "./check-toolchain.ts";
+import { transformSkillMarkdown, workflowSkills } from "./openspec-skill-policy.ts";
+
+const requiredSkills = ["openspec", ...Object.values(workflowSkills)];
+
+function ownedSkills(root: string): string[] {
+	const directory = join(root, "skills");
+	return existsSync(directory)
+		? readdirSync(directory).filter(name => name === "openspec" || name.startsWith("openspec-"))
+		: [];
+}
 
 function inventory(root: string): Map<string, Buffer> {
 	const files = new Map<string, Buffer>();
 	function visit(directory: string): void {
-		if (!existsSync(directory)) return;
 		const entries = readdirSync(directory, { withFileTypes: true });
-		if (!entries.length && directory !== join(root, "commands")) {
+		if (!entries.length) {
 			files.set(`${relative(root, directory).replaceAll("\\", "/")}/`, Buffer.alloc(0));
 		}
 		for (const entry of entries) {
@@ -27,12 +37,7 @@ function inventory(root: string): Map<string, Buffer> {
 			else throw new Error(`Adapter is not a regular file or directory: ${path}`);
 		}
 	}
-	visit(join(root, "commands"));
-	if (existsSync(join(root, "skills"))) {
-		for (const name of readdirSync(join(root, "skills"))) {
-			if (name.startsWith("openspec-")) visit(join(root, "skills", name));
-		}
-	}
+	for (const name of ownedSkills(root)) visit(join(root, "skills", name));
 	return files;
 }
 
@@ -48,42 +53,73 @@ export function compareAdapters(payload: string, generated: string): string[] {
 	for (const name of actual.keys()) {
 		if (!expected.has(name)) findings.push(`Extra adapter: ${name}`);
 	}
+	if (existsSync(join(payload, "commands"))) findings.push("Extra adapter: commands/");
 	return findings;
 }
 
 export async function openspecAdapters(
 	root: string,
 	mode: "check" | "sync",
-	cli = join(root, "node_modules/@fission-ai/openspec/bin/openspec.js"),
+	cli = ["node", join(root, "node_modules/@fission-ai/openspec/bin/openspec.js")],
 ): Promise<string[]> {
 	if (!existsSync(join(root, "plugin/package.json")))
 		throw new Error("Run from the repository root.");
-	const findings = openspecMirrors(root, mode);
-	if (findings.length) return findings;
+	if (mode === "check") {
+		const findings = openspecMirrors(root, "check");
+		if (findings.length) return findings;
+	}
 	const scratch = mkdtempSync(join(tmpdir(), "personal-openspec-adapters-"));
 	try {
-		mkdirSync(join(scratch, "openspec"));
-		cpSync(join(root, "openspec/config.yaml"), join(scratch, "openspec/config.yaml"));
-		const child = Bun.spawn(["node", cli, "init", "--tools", "oh-my-pi", "."], {
-			cwd: scratch,
-			env: { ...process.env, CI: "1", OPENSPEC_TELEMETRY: "0" },
+		const project = join(scratch, "project");
+		const home = join(scratch, "home");
+		mkdirSync(join(project, "openspec"), { recursive: true });
+		mkdirSync(home);
+		cpSync(join(root, "openspec/config.yaml"), join(project, "openspec/config.yaml"));
+		const child = Bun.spawn([...cli, "init", "--scope", "project", "--tools", "oh-my-pi", "."], {
+			cwd: project,
+			env: {
+				...process.env,
+				HOME: home,
+				USERPROFILE: home,
+				APPDATA: join(home, "appdata"),
+				LOCALAPPDATA: join(home, "localappdata"),
+				XDG_CONFIG_HOME: join(home, "config"),
+				XDG_DATA_HOME: join(home, "data"),
+				XDG_STATE_HOME: join(home, "state"),
+				XDG_CACHE_HOME: join(home, "cache"),
+				CI: "1",
+				OPENSPEC_TELEMETRY: "0",
+				OPENSPEC_NO_UPDATE_CHECK: "1",
+			},
 			stdout: "ignore",
 			stderr: "inherit",
 		});
 		if ((await child.exited) !== 0) throw new Error("OpenSpec adapter generation failed.");
-		const generated = join(scratch, ".omp");
-		if (!inventory(generated).size) throw new Error("OpenSpec generated no adapters.");
+		const generated = join(project, ".agents");
+		const generatedFiles = inventory(generated);
+		const generatedSkills = ownedSkills(generated);
+		if (
+			generatedSkills.length !== requiredSkills.length ||
+			requiredSkills.some(name => !generatedFiles.has(`skills/${name}/SKILL.md`))
+		) {
+			throw new Error(`Unexpected OpenSpec skills: ${generatedSkills.join(", ")}`);
+		}
+		for (const [name, bytes] of generatedFiles) {
+			if (!name.endsWith(".md")) continue;
+			const source = bytes.toString("utf8");
+			const content = transformSkillMarkdown(name.slice("skills/".length), source);
+			if (content !== source) writeFileSync(join(generated, name), content);
+		}
 		const payload = join(root, "plugin");
 		if (mode === "check") return compareAdapters(payload, generated);
+		const findings = openspecMirrors(root, "sync");
+		if (findings.length) return findings;
 		rmSync(join(payload, "commands"), { recursive: true, force: true });
-		for (const name of readdirSync(join(payload, "skills"))) {
-			if (name.startsWith("openspec-")) rmSync(join(payload, "skills", name), { recursive: true });
+		for (const name of ownedSkills(payload)) {
+			rmSync(join(payload, "skills", name), { recursive: true, force: true });
 		}
-		cpSync(join(generated, "commands"), join(payload, "commands"), { recursive: true });
-		for (const name of readdirSync(join(generated, "skills"))) {
-			if (name.startsWith("openspec-")) {
-				cpSync(join(generated, "skills", name), join(payload, "skills", name), { recursive: true });
-			}
+		for (const name of generatedSkills) {
+			cpSync(join(generated, "skills", name), join(payload, "skills", name), { recursive: true });
 		}
 		return [];
 	} finally {
@@ -94,7 +130,12 @@ export async function openspecAdapters(
 if (import.meta.main) {
 	const mode = process.argv[2];
 	if (mode !== "check" && mode !== "sync") throw new Error("Use check or sync.");
-	const findings = await openspecAdapters(join(import.meta.dir, ".."), mode);
+	const executable = process.argv[3];
+	const findings = await openspecAdapters(
+		join(import.meta.dir, ".."),
+		mode,
+		executable ? [executable] : undefined,
+	);
 	for (const finding of findings) console.error(finding);
 	process.exitCode = findings.length ? 1 : 0;
 }

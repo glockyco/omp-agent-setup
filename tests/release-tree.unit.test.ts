@@ -111,9 +111,22 @@ describe("release tree", () => {
 			/extension module missing/,
 		],
 		[
-			"missing command",
-			(root: string) => rmSync(join(root, PAYLOAD, "commands", "opsx-apply.md")),
-			/command missing: opsx-apply/,
+			"retired command",
+			(root: string) => {
+				mkdirSync(join(root, PAYLOAD, "commands"));
+				writeFileSync(join(root, PAYLOAD, "commands", "opsx-apply.md"), "# Retired workflow");
+			},
+			/unexpected commands directory/,
+		],
+		[
+			"missing OpenSpec router",
+			(root: string) => rmSync(join(root, PAYLOAD, "skills", "openspec", "SKILL.md")),
+			/skill missing: openspec/,
+		],
+		[
+			"missing router reference",
+			(root: string) => rmSync(join(root, PAYLOAD, "skills", "openspec", "references", "answers.md")),
+			/skill asset missing: skills\/openspec\/references\/answers.md/,
 		],
 		[
 			"missing skill",

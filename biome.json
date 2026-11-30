@@ -14,7 +14,7 @@
       "types/**/*.d.ts",
       "*.json",
       "*.md",
-      "!plugin/commands/",
+      "!plugin/skills/openspec/",
       "!plugin/skills/openspec-*/"
     ]
   },

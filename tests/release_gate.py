@@ -33,11 +33,11 @@ PAYLOAD = "plugin"
 PLUGIN_ID = "personal@glockyco"
 PACKAGE = "@glockyco/personal-omp-plugin"
 
-COMMANDS = ["opsx-apply", "opsx-archive", "opsx-explore", "opsx-propose", "opsx-sync", "opsx-update"]
 SKILLS = [
     "commit-policy",
     "compare-options",
     "notes",
+    "openspec",
     "openspec-apply-change",
     "openspec-archive-change",
     "openspec-explore",
@@ -49,6 +49,10 @@ SKILLS = [
     "research-paper-writing",
     "weekly-review",
 ]
+OPENSPEC_REFERENCES = {
+    f"skills/openspec/references/{name}.md"
+    for name in ("answers", "where-things-stand", "without-skills")
+}
 RULE_HEADINGS = {
     "personal-policy": "# Personal policy",
     "plain-prose": "# Plain prose",
@@ -556,15 +560,12 @@ def rpc_observe(profile):
 
 
 def capability_findings(commands, prompt, errors):
-    """Names every declared capability that a fresh session does not expose."""
+    """Names missing capabilities and retired OpenSpec commands in a fresh session."""
     findings = []
-    names = [command["name"] for command in commands]
-    for command in COMMANDS:
-        count = names.count(f"personal:{command}")
-        if count != 1:
-            findings.append(f"command personal:{command} registered {count} times")
-        if command in names:
-            findings.append(f"command {command} registered under a bare alias")
+    for command in commands:
+        name = command["name"]
+        if re.search(r"(?:^|:)opsx[-:]", name):
+            findings.append(f"retired OpenSpec command registered: {name}")
     if "xd://personal_commit" not in prompt:
         findings.append("commit tool personal_commit not registered")
     if "xd://vault" not in prompt:
@@ -706,7 +707,9 @@ class InstalledRelease(unittest.TestCase):
 
     def test_cache_holds_the_complete_payload(self):
         path = self.install_path()
-        self.assertEqual(payload_files(path), payload_files(REPOSITORY / PAYLOAD))
+        cached = payload_files(path)
+        self.assertEqual(OPENSPEC_REFERENCES.difference(cached), set())
+        self.assertEqual(cached, payload_files(REPOSITORY / PAYLOAD))
         for helper in (
             path / "skills/research-evidence/scripts/fetch_pdf.py",
             path / "skills/research-evidence/scripts/search_index.py",
@@ -830,9 +833,20 @@ class LostCapabilities(unittest.TestCase):
         findings = self.findings_after(lambda release: (release / PAYLOAD / "extensions" / "personal-commit.ts").unlink())
         self.assertIn("commit tool personal_commit not registered", findings)
 
-    def test_missing_command(self):
-        findings = self.findings_after(lambda release: (release / PAYLOAD / "commands" / "opsx-apply.md").unlink())
-        self.assertIn("command personal:opsx-apply registered 0 times", findings)
+    def test_retired_openspec_command_is_rejected(self):
+        def damage(release):
+            commands = release / PAYLOAD / "commands"
+            commands.mkdir()
+            (commands / "opsx-apply.md").write_text("---\ndescription: Retired command\n---\nDo not run.")
+
+        findings = self.findings_after(damage)
+        self.assertIn("retired OpenSpec command registered: personal:opsx-apply", findings)
+
+    def test_missing_openspec_router_is_rejected(self):
+        findings = self.findings_after(
+            lambda release: (release / PAYLOAD / "skills" / "openspec" / "SKILL.md").unlink()
+        )
+        self.assertIn("skill openspec not discovered", findings)
 
     def test_missing_skill(self):
         findings = self.findings_after(
@@ -890,6 +904,13 @@ class LostCapabilities(unittest.TestCase):
         self.assertNotIn(asset.as_posix(), payload_files(Path(entry["installPath"])))
         self.assertIn(asset.as_posix(), payload_files(REPOSITORY / PAYLOAD))
 
+    def test_missing_openspec_reference_is_visible_in_the_cache(self):
+        asset = "skills/openspec/references/without-skills.md"
+        (self.profile.release / PAYLOAD / asset).unlink()
+        self.profile.install()
+        [(entry, _)] = self.profile.installed()
+        self.assertEqual(OPENSPEC_REFERENCES.difference(payload_files(Path(entry["installPath"]))), {asset})
+
     def test_catalog_without_lsp_delivery_keeps_marksman(self):
         catalog_path = self.profile.release / CATALOG
         catalog = json.loads(catalog_path.read_text())
@@ -945,9 +966,9 @@ class Upgrades(unittest.TestCase):
         self.assertIs(entry.get("enabled"), False)
         lock = json.loads((self.profile.home / ".omp" / "plugins" / "omp-plugins.lock.json").read_text())
         self.assertEqual(lock["settings"].get(PACKAGE), {"release-gate": "kept"})
-        commands, _, _ = rpc_observe(self.profile)
+        _, prompt, _ = rpc_observe(self.profile)
         # Disabled means intentionally hidden, not lost: enabling restores everything.
-        self.assertNotIn("personal:opsx-apply", [command["name"] for command in commands])
+        self.assertNotIn("- openspec:", prompt)
         self.profile.omp("plugin", "enable", "--scope", "user", PLUGIN_ID)
         self.assertEqual(capability_findings(*rpc_observe(self.profile)), [])
 
