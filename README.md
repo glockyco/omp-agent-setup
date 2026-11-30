@@ -36,6 +36,8 @@ Start a new session afterwards. `/reload-plugins` does not load new extension mo
 
 Ask OMP to create a commit, investigate evidence, draft a paper section, run persona trials, [compare visible wording or design options](plugin/skills/compare-options/SKILL.md), work with the `notes` vault, or prepare its weekly review. The [skills](plugin/skills) explain their workflows and prerequisites. The [rules](plugin/rules) apply across sessions.
 
+For a fresh session check, use the [Tern skill](plugin/skills/tern/SKILL.md) to open, observe and close a session.
+
 Ask OMP to propose, explore, apply, update, sync, or archive an OpenSpec change. To load a workflow by name, type `/skill:openspec-<name>`, for example `/skill:openspec-propose`. Use `/skill:openspec` for help choosing a workflow. The [generated skills](plugin/skills) describe each workflow.
 
 ## Annotate in the browser
@@ -119,7 +121,7 @@ bun run ci
 
 [package.json](package.json) defines the individual checks. [openspec/specs](openspec/specs) holds the behavior contracts. Documentation-only changes do not need a version bump. Runtime changes follow the release procedure in AGENTS.md.
 
-Before requesting review, inspect the pull request's individual CI checks. The [path-selection contract](openspec/specs/repository/ci-path-classification/spec.md) explains when native gates run or are skipped. A skipped native gate has no runner log to inspect. Shared OpenSpec validation must still pass, so fix artifact errors rather than treating skipped native work as complete validation. Follow [AGENTS.md](AGENTS.md#checks) for local checks.
+Before requesting review, inspect the [CI workflow](.github/workflows/ci.yml) for the hosted Linux and Windows jobs. The [path-selection contract](openspec/specs/repository/ci-path-classification/spec.md) explains when the native jobs are skipped. A skipped job has no runner log. Shared OpenSpec validation must still pass. For local checks, including on macOS, follow [AGENTS.md](AGENTS.md#checks).
 
 Follow the [dependency update procedure](AGENTS.md#dependency-updates) to update the pinned OpenSpec CLI, regenerate the skills and refresh the workflow and offline hook pins together.
 

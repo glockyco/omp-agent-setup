@@ -27,6 +27,7 @@ export const SKILLS = [
 	"persona-trials",
 	"research-evidence",
 	"research-paper-writing",
+	"tern",
 	"weekly-review",
 ];
 /** Support files that a skill reads at run time; losing one breaks the skill, not discovery. */
