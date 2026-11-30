@@ -218,6 +218,21 @@ describe("structured notes targets", () => {
 		expect(await gate.call("edit", { paths: [...paths, named] })).toEqual(refusal);
 	});
 
+	test("finds the move destination after a legacy hashline header", async () => {
+		const gate = bind();
+		const _input = `¶project/note.md#E3D3\nMV ${named}`;
+		expect(await gate.call("edit", { _input, paths: ["project/note.md"] })).toEqual(refusal);
+	});
+
+	test("finds magic edit headings without treating fenced code as a target", async () => {
+		const gate = bind();
+		const outside = `# project/note.md\nUse this example:\n\`\`\`\n# ${named}\n\`\`\``;
+		expect(await gate.call("edit", { input: outside })).toBeUndefined();
+		expect(await gate.call("edit", { input: `${outside}\n# ${named}\nChange the title.` })).toEqual(
+			refusal,
+		);
+	});
+
 	const hunk = "@@\n-old\n+new";
 	test.each([
 		["Add File", "*** Add File: workspace/notes/note.md\n+new"],
