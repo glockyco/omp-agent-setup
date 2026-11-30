@@ -46,7 +46,7 @@ Loading the installed release SHALL NOT require a global Bun, npm, Python, .NET,
 
 ### Requirement: Short personal policy
 
-The plugin SHALL keep its five always-applied rules. Repeated procedures SHALL become one-line pointers to the skill or note that owns them. The personal policy SHALL retain verified checkpoints, task-owned staging, explicit push authorization outside the named private notes backup exception, host-native checks, durable storage and other personal safeguards. It SHALL NOT route writing to Simplified Technical English.
+The plugin SHALL keep its always-applied rules short. Repeated procedures SHALL become one-line pointers to the skill or note that owns them. The personal policy SHALL retain verified checkpoints, task-owned staging, explicit push authorization outside the named private notes backup exception, host-native checks, durable storage and other personal safeguards. It SHALL NOT route writing to Simplified Technical English.
 
 #### Scenario: Read global policy
 
