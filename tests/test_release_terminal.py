@@ -471,6 +471,27 @@ class TerminalTests(unittest.TestCase):
                     Profile()
             self.assertFalse(failed.exists())
 
+    def test_plugin_manager_retries_only_windows_rename_refusals(self):
+        eperm = subprocess.CompletedProcess([], 1, "", "Error: EPERM: operation not permitted, rename 'a.staging-1' -> 'a'")
+        done = subprocess.CompletedProcess([], 0, "installed", "")
+        other = subprocess.CompletedProcess([], 1, "", "Error: catalog is malformed")
+        profile = Profile.__new__(Profile)
+        for system, results, calls, fails in (
+            ("nt", [eperm, done], 2, False),
+            ("nt", [eperm] * 4, 4, True),
+            ("nt", [other], 1, True),
+            ("posix", [eperm], 1, True),
+        ):
+            with self.subTest(system=system, results=len(results)):
+                profile.omp = Mock(side_effect=results)
+                with patch("release_gate.os.name", system), patch("release_gate.time.sleep"):
+                    if fails:
+                        with self.assertRaises(AssertionError):
+                            profile.manager("plugin", "install")
+                    else:
+                        self.assertEqual(profile.manager("plugin", "install").stdout, "installed")
+                self.assertEqual(profile.omp.call_count, calls)
+
 
 # Run the actual helper's __main__ through explicitly addressed Python, with only
 # its HTTP boundary replaced. Unknown requests fail, never reach the network.
