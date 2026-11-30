@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Run a literature survey as a program: plan, harvest, screen every record, expand kept works, count coverage.
 
-Run it as a command, which makes its model calls through `omp auth-gateway stdio`:
+Run it with the resolved host Python. The program makes its model calls through `omp auth-gateway stdio`:
 
-    python survey.py run "<question>" --dir <survey directory> --openalex-key-file <file> --depth overview
+    "/path to Python/python" "/installed path/survey.py" run "<question>" --dir "<survey directory>" --openalex-key-file "<file>" --depth overview
 
 Or load it in the eval Python kernel and pass the kernel's `completion`:
 
@@ -49,7 +49,7 @@ EXPAND_WORKERS = 4
 ROUND_CAP = 300
 BUDGET = 2500
 # An overview maps a topic from what it finds and claims nothing about what is missing: one citation hop, a small budget.
-# An exhaustive search runs until saturation. A statement that something does not exist or is new needs it.
+# Exhaustive stops at saturation, four expansion rounds or 2,500 screened records.
 # Both use the same directory, so an overview can be continued to an exhaustive search.
 # keyword: OpenAlex keyword results per query, arxiv: arXiv results per query. An overview harvests less so that its budget
 # leaves room for one citation hop.
@@ -649,9 +649,9 @@ async def run(
 ) -> dict:
     """Search `question` into `out`, a directory outside temporary folders.
 
-    `depth` is "overview" to map a topic from what is found, one to two minutes, or "exhaustive" for any statement
-    about what does not exist or is new, which runs until saturation or its budget. A second call on the same `out`
-    continues the first, so an overview can be extended to an exhaustive search.
+    `depth` is "overview" to map a topic from what is found, with one expansion round, or "exhaustive" to search
+    until saturation, four expansion rounds or 2,500 screened records. A survey that does not saturate supports
+    no novelty or absence claim. Use the same `out` to extend an overview to an exhaustive search.
     `key_file` holds the OpenAlex key. `s2_key_file` holds the Semantic Scholar key and adds full-text snippet search to
     exhaustive searches, where its 40 seconds per query pay off. `search` replaces the index helper in tests.
     """
@@ -842,7 +842,10 @@ def main(argv: Optional[Sequence[str]] = None, search: Optional[Search] = None) 
     run_command.add_argument("--dir", required=True, help="the survey directory, in the folder of the item it serves")
     run_command.add_argument("--openalex-key-file", required=True)
     run_command.add_argument("--s2-key-file")
-    run_command.add_argument("--depth", choices=sorted(DEPTHS), default="overview")
+    run_command.add_argument(
+        "--depth", choices=sorted(DEPTHS), default="overview",
+        help="overview (default): one expansion round. Exhaustive: stops at saturation, four expansion rounds or 2,500 screened records.",
+    )
     run_command.add_argument("--known", nargs="*", default=[], help="works known to be relevant, as doi:<doi> or arxiv:<id>")
     add_command = commands.add_parser("add", help="screen works found on the web into an existing survey")
     add_command.add_argument("dir")
