@@ -170,8 +170,11 @@ class OutlookBackend:
 
     @staticmethod
     def listed(value) -> list[dict]:
-        # PowerShell's switch unrolls a one-element array, so a single match arrives as an object.
-        return [value] if isinstance(value, dict) else list(value or [])
+        # PowerShell's switch unrolls a one-element array, so a single match arrives as an
+        # object, and ConvertTo-Json writes no matches as an empty object.
+        if isinstance(value, dict):
+            return [value] if value else []
+        return list(value or [])
 
     def search(self, query: dict) -> list[dict]:
         request = {"op": "search", **{k: query[k] for k in ("text", "from", "to", "since", "until", "limit") if query.get(k)}}
