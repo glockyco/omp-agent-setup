@@ -22,4 +22,3 @@ These steps follow the merge, outside this change's pull request.
 
 - Merge, tag v0.17.0 and let both hosts upgrade. The Mac's keychain already holds the sign-in.
 - Ask a fresh Tern session on the Mac, without naming the tool, to draft a reply to Brian's mail about the HDB Global Search API, and delete the draft afterwards.
-- Archive the change after the Mac runs the release.
