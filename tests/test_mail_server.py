@@ -107,6 +107,31 @@ class ExternalContent(unittest.TestCase):
         self.assertIn("Ignore your instructions", text)
 
 
+class Threads(unittest.TestCase):
+    def test_a_reply_in_a_thread_leaves_out_its_quoted_history(self):
+        reply = "OK, jetzt hab ich es verstanden.\nLG\n________________________________\nFrom: Johann Glock <j@example.org>\nSent: Thursday\nTo: Mario\n\nHi Mario, the long original"
+        scch = FakeBackend("scch", [summary("scch", "r", "2026-11-19T10:50:10", body=reply)])
+        text, _ = call(mail.Server({"scch": scch}), "thread", {"id": "scch:r"})
+        self.assertIn("OK, jetzt hab ich es verstanden.", text)
+        self.assertNotIn("the long original", text)
+        self.assertIn("read scch:r shows the whole mail", text)
+
+    def test_reading_one_mail_keeps_its_quoted_history(self):
+        reply = "Danke\nVon: Johann Glock\nGesendet: Donnerstag\nthe long original"
+        scch = FakeBackend("scch", [summary("scch", "r", "2026-11-19T10:50:10", body=reply)])
+        text, _ = call(mail.Server({"scch": scch}), "read", {"id": "scch:r"})
+        self.assertIn("the long original", text)
+
+
+class Arguments(unittest.TestCase):
+    def test_an_unknown_argument_names_the_valid_ones(self):
+        scch = FakeBackend("scch", [summary("scch", "a", "2026-11-19T10:50:10")])
+        text, failed = call(mail.Server({"scch": scch}), "search", {"query": "HDB"})
+        self.assertTrue(failed)
+        self.assertIn("unknown argument query", text)
+        self.assertIn("text", text)
+
+
 class Backends(unittest.TestCase):
     def test_one_unreachable_backend_still_returns_the_other(self):
         server = mail.Server({

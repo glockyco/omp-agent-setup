@@ -50,6 +50,11 @@ export const RULES = [
 	"rules/mail.md",
 ];
 export const LSP_CONFIG = "./lsp/lsp.json";
+/** The plugin's MCP declaration, which OMP reads from the payload root. */
+export const MCP_CONFIG = ".mcp.json";
+export const MCP_SERVERS: Record<string, readonly string[]> = {
+	mail: ["mail/server.py", "mail/outlook.ps1"],
+};
 /** Entries that belong to development, never to the installed payload. */
 const DEVELOPMENT_ENTRIES: Record<string, true> = {
 	tests: true,
@@ -192,6 +197,17 @@ export function validateReleaseTree(root: string, platform = process.platform): 
 		if (!lsp.servers || typeof lsp.servers !== "object") findings.push("LSP config has no servers");
 	} catch (error) {
 		findings.push(`LSP config is unreadable: ${reason(error)}`);
+	}
+	try {
+		const mcp = readJson(join(payload, MCP_CONFIG)) as { mcpServers?: Record<string, unknown> };
+		for (const [server, files] of Object.entries(MCP_SERVERS)) {
+			if (!mcp.mcpServers?.[server]) findings.push(`MCP server not declared: ${server}`);
+			for (const file of files) {
+				if (!existsSync(join(payload, file))) findings.push(`MCP server file missing: ${file}`);
+			}
+		}
+	} catch (error) {
+		findings.push(`MCP config is unreadable: ${reason(error)}`);
 	}
 	for (const path of walk(payload)) {
 		const name = path.split("/").at(-1) as string;

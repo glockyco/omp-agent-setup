@@ -154,6 +154,16 @@ describe("release tree", () => {
 			/rule missing: rules\/project-handoff\.md/,
 		],
 		[
+			"missing mail server",
+			(root: string) => rmSync(join(root, PAYLOAD, "mail", "outlook.ps1")),
+			/MCP server file missing: mail\/outlook\.ps1/,
+		],
+		[
+			"undeclared mail server",
+			(root: string) => writeFileSync(join(root, PAYLOAD, ".mcp.json"), '{"mcpServers": {}}'),
+			/MCP server not declared: mail/,
+		],
+		[
 			"development files in the payload",
 			(root: string) => {
 				mkdirSync(join(root, PAYLOAD, "tests"));

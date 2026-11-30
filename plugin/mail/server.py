@@ -18,6 +18,7 @@ import fnmatch
 from html.parser import HTMLParser
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -443,12 +444,28 @@ TOOLS = [
     },
 ]
 
+TOOL_ARGUMENTS = {tool["name"]: set(tool["inputSchema"]["properties"]) for tool in TOOLS}
+
 RESOURCE_TEMPLATE = {
     "uriTemplate": "mail://{backend}/thread/{id}",
     "name": "Mail thread",
     "description": "The conversation of the mail with this id, oldest first. " + EXTERNAL_NOTE,
     "mimeType": "text/plain",
 }
+
+
+# An Outlook or Exchange reply quotes the earlier mails below a header such as
+# "From: ... Sent: ..." or "Von: ... Gesendet: ...", often after a line of underscores.
+QUOTE_HEADER = re.compile(r"^[ \t]*(?:_{10,}[ \t]*\r?\n[ \t]*)?(?:From|Von):[^\n]*\r?\n[ \t]*(?:Sent|Gesendet|Date|Datum):", re.MULTILINE)
+
+
+def without_quotes(mail: dict) -> dict:
+    """In a thread, the quoted earlier mails are already there, so cut them from each reply."""
+    match = QUOTE_HEADER.search(mail.get("body", ""))
+    if not match:
+        return mail
+    body = mail["body"][:match.start()].rstrip()
+    return {**mail, "body": body + f"\n[quoted earlier mails cut. read {mail['id']} shows the whole mail]", "truncated": False}
 
 
 class Server:
@@ -488,7 +505,7 @@ class Server:
     def thread_text(self, value: str) -> str:
         name, native = split_id(value)
         mails = self.backend(name).thread(native)
-        return "\n\n".join(format_mail(m) for m in mails) or "No mails."
+        return "\n\n".join(format_mail(without_quotes(m)) for m in mails) or "No mails."
 
     def thread(self, args: dict) -> tuple[str, bool]:
         return self.thread_text(args.get("id", "")), False
@@ -506,6 +523,11 @@ class Server:
         handler = {"search": self.search, "read": self.read, "thread": self.thread, "draft": self.draft}.get(name)
         if handler is None:
             return {"content": [{"type": "text", "text": f"unknown tool {name}"}], "isError": True}
+        known = TOOL_ARGUMENTS[name]
+        unknown = sorted(set(args or {}) - known)
+        if unknown:
+            text = f"unknown argument {', '.join(unknown)}. {name} takes {', '.join(sorted(known))}."
+            return {"content": [{"type": "text", "text": text}], "isError": True}
         try:
             text, failed = handler(args or {})
         except Unreachable as exc:
