@@ -71,12 +71,24 @@ class Pacer:
     def __init__(self, state: Path, now: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep):
         self.state, self.now, self.sleep = state, now, sleep
 
+    @staticmethod
+    def _acquire(lock: Path) -> Optional[int]:
+        """Create the lock file, or return None while another process holds or is still deleting it."""
+        try:
+            return os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            return None
+        except (PermissionError, FileNotFoundError):
+            # Windows refuses to create a file whose deletion by another process is still pending.
+            if os.name == "nt" and lock.parent.is_dir():
+                return None
+            raise
+
     def _locked(self, name: str, action: Callable[[], Optional[float]]) -> Optional[float]:
         lock = self.state / (name + ".lock")
         for _ in range(2000):
-            try:
-                handle = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            except FileExistsError:
+            handle = self._acquire(lock)
+            if handle is None:
                 # A lock left by a crashed process expires, so it delays one request only.
                 try:
                     if self.now() - lock.stat().st_mtime > 30:
@@ -128,19 +140,18 @@ class Pacer:
         lock = self.state / ("connection-" + lane + ".lock")
         waited = 0.0
         while True:
-            try:
-                handle = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            handle = self._acquire(lock)
+            if handle is not None:
                 break
-            except FileExistsError:
-                try:
-                    if self.now() - lock.stat().st_mtime > TIMEOUT + MAX_WAIT:
-                        lock.unlink()
-                except OSError:
-                    pass
-                if waited > CONNECTION_WAIT:
-                    raise SearchError("another search held the {} connection for more than {:.0f} s".format(lane, CONNECTION_WAIT))
-                self.sleep(0.2)
-                waited += 0.2
+            try:
+                if self.now() - lock.stat().st_mtime > TIMEOUT + MAX_WAIT:
+                    lock.unlink()
+            except OSError:
+                pass
+            if waited > CONNECTION_WAIT:
+                raise SearchError("another search held the {} connection for more than {:.0f} s".format(lane, CONNECTION_WAIT))
+            self.sleep(0.2)
+            waited += 0.2
         try:
             self.wait_turn(lane)
             return request()
