@@ -8,7 +8,7 @@
 
 ## 2. Integration
 
-- [ ] 2.1 Run `bun run check:local` and `openspec validate add-mail-rule --strict`, and obtain the native CI contexts and the OpenSpec context on the pull request.
+- [x] 2.1 Run `bun run check:local` and `openspec validate add-mail-rule --strict`, and obtain the native CI contexts and the OpenSpec context on the pull request.
 - [ ] 2.2 With explicit authorization, merge, tag the release and upgrade Korolev. Verify in a fresh OMP session that the system prompt carries the mail rule.
 
 ## Workflow follow-up
