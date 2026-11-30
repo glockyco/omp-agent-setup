@@ -782,7 +782,7 @@ class InstalledRelease(unittest.TestCase):
         bun = subprocess.run(
             [self.profile.bun, "test", "--coverage", *(str(REPOSITORY / "tests" / name) for name in (
                 "plugin-load.unit.test.ts", "personal-commit.unit.test.ts", "personal-commit.integration.test.ts",
-                "vault.unit.test.ts"))],
+                "vault.unit.test.ts", "notes-vault-edit-gate.unit.test.ts"))],
             cwd=REPOSITORY,
             env=env,
             capture_output=True,

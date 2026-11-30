@@ -54,6 +54,8 @@ OMP manages the installed plugin cache and registry, authentication, sessions, a
 
 `personal_commit` verifies the work tree before previewing, creating or amending a local commit. Stage changes before committing. Use `personal_commit --help` for inputs and the [commit policy](plugin/skills/commit-policy/SKILL.md) for message and push rules.
 
+Structured `edit` and `write` calls to the Obsidian `notes` vault require a successful `read` of `skill://notes` in the current context. This does not cover shell commands, Obsidian CLI calls or direct filesystem writes in eval. Follow the [notes skill](plugin/skills/notes/SKILL.md) on those routes too.
+
 Use `vault --help` to find Bitwarden entries, request a field and use its private delivery file without reading its value into the conversation. The main session unlocks the vault and handles new approvals using OMP dialogs. Headless subagents can use entries marked "Allow always" after unlock or send a non-secret request to the main session.
 
 The cached unlock expires at local midnight. Delivery files are removed when a later session starts or a vault call detects expiry, or when you lock the vault. No timer deletes them at midnight. Redaction covers registered literal values of at least six characters other than usernames in hooked text. It does not cover encoded values, images or output saved outside the hooks. Same-user code can read the delivery files.

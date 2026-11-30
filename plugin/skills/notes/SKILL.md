@@ -17,6 +17,8 @@ The `notes` vault holds work and personal notes. `Conventions.md` in the vault d
 
 ## Write
 
+Read `skill://notes` in the current session before using `edit` or `write` on this vault. Read it again after a session switch, branch, clear or compaction. The gate does not cover shell commands, Obsidian CLI calls or direct eval filesystem writes. Follow `Conventions.md` on those routes too.
+
 - Write notes as `Conventions.md` says, and propose a change to it in Plannotator, making it only once approved, never as a side effect of other work.
 - Describe plugin behavior in the plugin's own documentation.
 
