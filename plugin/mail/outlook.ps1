@@ -1,0 +1,148 @@
+# Answers one mail request from classic Outlook through COM. The caller puts the request, a JSON
+# object encoded as base64 UTF-8, into $Request before this script runs, and reads one JSON object
+# from standard output. This script saves drafts but has no way to send mail.
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+# The console's code page would turn umlauts and symbols into bytes that break the JSON.
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$BodyLimit = 20000
+
+function Out-Answer($value) { [Console]::Out.Write((ConvertTo-Json $value -Depth 6 -Compress)) }
+
+function Get-Address($entry) {
+	if ($null -eq $entry) { return '' }
+	try {
+		if ($entry.Type -eq 'EX') {
+			$user = $entry.GetExchangeUser()
+			if ($null -ne $user) { return $user.PrimarySmtpAddress }
+		}
+		return $entry.Address
+	} catch { return '' }
+}
+
+function Get-Summary($item, $folder) {
+	$sender = $null
+	try { $sender = $item.Sender } catch {}
+	return [ordered]@{
+		id = $item.EntryID
+		folder = $folder
+		date = $item.ReceivedTime.ToString('s')
+		from = $item.SenderName
+		fromAddress = Get-Address $sender
+		to = $item.To
+		cc = $item.CC
+		subject = $item.Subject
+	}
+}
+
+function Get-FolderPath($item) {
+	try { return $item.Parent.FolderPath } catch { return '' }
+}
+
+function Get-Mail($item) {
+	$summary = Get-Summary $item (Get-FolderPath $item)
+	$body = [string]$item.Body
+	$summary.truncated = $body.Length -gt $BodyLimit
+	if ($summary.truncated) { $body = $body.Substring(0, $BodyLimit) }
+	$summary.body = $body
+	$summary.attachments = @(foreach ($a in $item.Attachments) { $a.FileName })
+	return $summary
+}
+
+function Get-MailFolders($folder) {
+	# Sync Issues holds Outlook's own sync logs, not mail.
+	if ($folder.Name -eq 'Sync Issues') { return }
+	if ($folder.DefaultItemType -eq 0) { $folder }
+	foreach ($child in $folder.Folders) { Get-MailFolders $child }
+}
+
+function Quote($text) { return ([string]$text).Replace("'", "''").Replace('%', '') }
+
+function Find-Mail($session, $r) {
+	$clauses = @()
+	foreach ($word in @(([string]$r.text) -split '\s+' | Where-Object { $_ })) {
+		$w = Quote $word
+		$clauses += "(""urn:schemas:httpmail:subject"" LIKE '%$w%' OR ""urn:schemas:httpmail:textdescription"" LIKE '%$w%')"
+	}
+	if ($r.from) {
+		$f = Quote $r.from
+		$clauses += "(""urn:schemas:httpmail:fromname"" LIKE '%$f%' OR ""urn:schemas:httpmail:fromemail"" LIKE '%$f%')"
+	}
+	if ($r.to) {
+		$t = Quote $r.to
+		$clauses += "(""urn:schemas:httpmail:displayto"" LIKE '%$t%' OR ""urn:schemas:httpmail:displaycc"" LIKE '%$t%')"
+	}
+	$dates = @()
+	# Outlook compares dates in its own short date and time format.
+	if ($r.since) { $dates += "[ReceivedTime] >= '" + ([datetime]$r.since).ToString('g') + "'" }
+	if ($r.until) { $dates += "[ReceivedTime] < '" + ([datetime]$r.until).ToString('g') + "'" }
+	$limit = if ($r.limit) { [int]$r.limit } else { 20 }
+	$found = New-Object System.Collections.Generic.List[object]
+	foreach ($folder in Get-MailFolders $session.DefaultStore.GetRootFolder()) {
+		$items = $folder.Items
+		if ($clauses.Count -gt 0) { $items = $items.Restrict('@SQL=' + ($clauses -join ' AND ')) }
+		if ($dates.Count -gt 0) { $items = $items.Restrict($dates -join ' AND ') }
+		if ($items.Count -eq 0) { continue }
+		$items.Sort('[ReceivedTime]', $true)
+		$n = 0
+		foreach ($item in $items) {
+			if ($n -ge $limit) { break }
+			if ($item.Class -ne 43) { continue }
+			$found.Add((Get-Summary $item $folder.FolderPath))
+			$n++
+		}
+	}
+	return @($found | Sort-Object { $_.date } -Descending | Select-Object -First $limit)
+}
+
+function Get-Thread($session, $id) {
+	$item = $session.GetItemFromID($id)
+	$ids = @()
+	try {
+		$table = $item.GetConversation().GetTable()
+		while (-not $table.EndOfTable) { $ids += $table.GetNextRow().Item('EntryID') }
+	} catch {
+		$ids = @($id)
+	}
+	$mails = foreach ($entry in $ids) {
+		$m = $session.GetItemFromID($entry)
+		if ($m.Class -eq 43) { Get-Mail $m }
+	}
+	return @($mails | Sort-Object { $_.date })
+}
+
+function Html($text) {
+	return [Net.WebUtility]::HtmlEncode([string]$text).Replace("`r`n", '<br>').Replace("`n", '<br>')
+}
+
+function New-Draft($session, $r) {
+	if ($r.replyTo) {
+		$original = $session.GetItemFromID($r.replyTo)
+		$draft = if ($r.replyAll) { $original.ReplyAll() } else { $original.Reply() }
+		$draft.HTMLBody = '<div>' + (Html $r.body) + '</div>' + $draft.HTMLBody
+	} else {
+		$draft = $session.Application.CreateItem(0)
+		$draft.Subject = [string]$r.subject
+		$draft.HTMLBody = '<div>' + (Html $r.body) + '</div>'
+	}
+	if ($r.to) { $draft.To = [string]$r.to }
+	if ($r.cc) { $draft.CC = [string]$r.cc }
+	if ($r.subject -and $r.replyTo) { $draft.Subject = [string]$r.subject }
+	$draft.Save()
+	return [ordered]@{ id = $draft.EntryID; subject = $draft.Subject; to = $draft.To; cc = $draft.CC; folder = 'Drafts' }
+}
+
+try {
+	$r = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Request)) | ConvertFrom-Json
+	$session = (New-Object -ComObject Outlook.Application).GetNamespace('MAPI')
+	$result = switch ($r.op) {
+		'search' { , (Find-Mail $session $r) }
+		'read' { Get-Mail ($session.GetItemFromID($r.id)) }
+		'thread' { , (Get-Thread $session $r.id) }
+		'draft' { New-Draft $session $r }
+		default { throw "unknown operation: $($r.op)" }
+	}
+	Out-Answer @{ result = $result }
+} catch {
+	Out-Answer @{ error = $_.Exception.Message }
+}

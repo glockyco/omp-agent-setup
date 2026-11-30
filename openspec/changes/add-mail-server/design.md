@@ -42,14 +42,16 @@ On a host that is not Windows, the `scch` backend runs `ssh <host> powershell -N
 
 `~/.config/omp-mail/config.json`, optional, with:
 - `fastmailTokenFile`, default `~/.config/credentials/fastmail-token`, the `fastmail` package's default
-- `personalAddresses`, the addresses that count as personal mail
+- `serviceAddresses`, glob patterns of the addresses that count as service mail, such as the sign-up account and `*.*[0-9]@fastmail.*` for Masked Email
 - `scchSshHost`, for hosts other than Windows
 
-A missing token file makes the `fastmail` backend unreachable, with the path in the message. Without `personalAddresses`, every Fastmail mail counts as personal and the result says that the filter is off.
+A missing token file makes the `fastmail` backend unreachable, with the path in the message. Without `serviceAddresses`, no Fastmail mail counts as service mail and the result says that the filter is off.
 
 ### Service mail
 
-A Fastmail mail is service mail when none of its `To`, `Cc` or `Delivered-To` addresses is in `personalAddresses`. Masked Email addresses are never personal, so mail to them is service mail without asking Fastmail's Masked Email API, which the read-only token can't reach.
+A Fastmail mail is service mail when one of its `To`, `Cc` or `Delivered-To` addresses matches a pattern in `serviceAddresses`. Fastmail sets `Delivered-To` only on mail it fetches from Gmail, and imported AAU mail is mostly addressed to lists and colleagues, so a list of personal addresses would hide list mail and sent mail. Masked Email addresses have the form `word.word1234@fastmail.com`, which a pattern matches without Fastmail's Masked Email API, which the read-only token can't reach.
+
+HTML-only mails are turned into text with the standard library's HTML parser, because a raw page fills the context with markup.
 
 ### Ids and resources
 

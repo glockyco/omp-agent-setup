@@ -38,11 +38,11 @@ The plugin SHALL declare a local MCP server `mail` that OMP discovers from the i
 
 ### Requirement: Service mail left out by default
 
-`search` on the `fastmail` backend SHALL leave out mail addressed to none of the configured personal addresses, unless the agent asks for service mail.
+`search` on the `fastmail` backend SHALL leave out mail whose recipients or delivery address match a configured service address pattern, such as a sign-up account or Masked Email, unless the agent asks for service mail.
 
 #### Scenario: Search past newsletters
 
-- **WHEN** a word matches a personal mail and a newsletter sent to a Masked Email address
+- **WHEN** a word matches a personal mail and a newsletter sent to an address that matches a service pattern
 - **THEN** the default result lists only the personal mail
 - **AND** a search that asks for service mail lists both
 

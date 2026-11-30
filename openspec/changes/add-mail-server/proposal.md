@@ -11,7 +11,7 @@ Agents keep having to be told that they can read mail, and when they do, they sc
   - `scch`: classic Outlook on Korolev through COM, for the SCCH mailbox. On another host, the server reaches it over SSH.
   - `fastmail`: Fastmail over JMAP with the existing read-only token, for private mail. This includes the Gmail accounts Fastmail fetches and the imported AAU staff mailbox.
 - The server never sends mail. `draft` saves a draft in Outlook for review. It marks every mail text as external content.
-- Search leaves out service mail by default: Fastmail mail addressed to an address outside the configured personal addresses, such as a Masked Email address.
+- Search leaves out service mail by default: Fastmail mail to a configured service address pattern, such as the sign-up account or Masked Email.
 - When a backend can't be reached, the server names it and the route that still works.
 - The mail rule points agents to the server.
 - Release as a new minor version.
