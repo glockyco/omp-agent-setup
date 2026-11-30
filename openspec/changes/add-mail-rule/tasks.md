@@ -2,9 +2,9 @@
 
 ## 1. Rule
 
-- [ ] 1.1 Add `plugin/rules/mail.md` with `alwaysApply: true`, a description and the text from design.md, and raise the version to the next minor release in `.omp-plugin/marketplace.json`, `plugin/package.json` and `package.json` in the same commit. Add the rule to the expected list in `tests/plugin-load.unit.test.ts`. Verify that the plugin-load test finds it in the payload and that the release-version check passes.
-- [ ] 1.2 Add the rule to `RULES` in `scripts/release.ts` and to the rule headings in `tests/release_gate.py`. Verify that `tests/release-tree.unit.test.ts` passes.
-- [ ] 1.3 Name mail among the topics the rules cover in the README's "Use the skills and workflows" section. Verify that the README states no other change.
+- [x] 1.1 Add `plugin/rules/mail.md` with `alwaysApply: true`, a description and the text from design.md, and raise the version to the next minor release in `.omp-plugin/marketplace.json`, `plugin/package.json` and `package.json` in the same commit. Add the rule to the expected list in `tests/plugin-load.unit.test.ts`. Verify that the plugin-load test finds it in the payload and that the release-version check passes.
+- [x] 1.2 Add the rule to `RULES` in `scripts/release.ts` and to the rule headings in `tests/release_gate.py`. Verify that `tests/release-tree.unit.test.ts` passes.
+- [x] 1.3 Name mail among the topics the rules cover in the README's "Use the skills and workflows" section. Verify that the README states no other change.
 
 ## 2. Integration
 

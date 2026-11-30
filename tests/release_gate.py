@@ -55,6 +55,7 @@ RULE_HEADINGS = {
     "documentation": "# Documentation",
     "project-handoff": "# Project handoff",
     "compare-options": "# Compare options",
+    "mail": "# Mail",
 }
 DURABLE_WORK_RULE = (
     "Write work that should outlive the session into its repository, the `notes` vault or a synced documents folder, "
