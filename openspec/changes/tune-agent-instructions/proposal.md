@@ -7,7 +7,7 @@ The personal plugin repeats workflow instructions at startup and describes behav
 ## What Changes
 
 - Keep the five always-applied rules and move repeated procedures behind skill and vault pointers. Update item handoff, make the private notes backup exception explicit and add an on-demand Tern skill.
-- Check the GitHub ownership of `origin` before enforcing Conventional Commits. Reject breaking markers for personal repositories and relative targets for commit and amend. Validate preview targets without Git mutations.
+- Check the GitHub ownership of `origin` before enforcing Conventional Commits. Reject breaking markers for personal repositories and relative targets for every action, including preview. Check preview targets without Git mutations.
 - Document how headless agents hand off Bitwarden requests and when redaction and delivery cleanup apply. Gate structured edits of the Obsidian notes vault on a successful read of its skill.
 - Compare visible options in any project, with a shorter review for small wording choices. Update the persona-trial service recipe and separate survey instructions from routine evidence work without adding another skill.
 - Refer to Workbench's own API declaration and the vault's weekly review checklist. Correct hosted CI coverage without removing local macOS support.
@@ -29,7 +29,7 @@ The personal plugin repeats workflow instructions at startup and describes behav
 
 ## Impact
 
-The personal plugin's rules, skills, extensions, release discovery fixtures and behavior tests change. README and AGENTS.md point to the owning contract for tool and CI behavior. Relative `repo` targets for commit and amend and `!` subjects in personal repositories stop working. Preview requires a real Git work tree.
+The personal plugin's rules, skills, extensions, release discovery fixtures and behavior tests change. README and AGENTS.md point to the owning contract for tool and CI behavior. Every explicit `repo` must be absolute. Preview requires a real Git work tree, and personal repositories no longer accept `!` subjects.
 
 ## Non-goals
 

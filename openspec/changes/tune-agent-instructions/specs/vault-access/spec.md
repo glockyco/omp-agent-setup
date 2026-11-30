@@ -28,7 +28,7 @@ The extension SHALL replace registered literal values of at least six characters
 
 ### Requirement: Private login and unlock
 
-The extension SHALL obtain server, email, master password, two-step codes and API keys only through OMP dialogs, masking secrets. Passwords and keys SHALL reach `bw` through child-only environment variables. Two-step codes SHALL NOT appear in process arguments. Each vault SHALL use its own `bw` data directory under `~/.omp/vault/bw/<vault>/`. Without a UI the tool SHALL fail instead of asking for credentials in chat.
+The extension SHALL obtain server, email, master password, two-step codes and API keys only through OMP dialogs, masking secrets. Passwords and keys SHALL reach `bw` through child-only environment variables. Two-step codes SHALL reach `bw` only through child stdin after its code prompt. Each vault SHALL use its own `bw` data directory under `~/.omp/vault/bw/<vault>/`. Without a UI the tool SHALL fail instead of asking for credentials in chat.
 
 #### Scenario: First login with two-step login
 
