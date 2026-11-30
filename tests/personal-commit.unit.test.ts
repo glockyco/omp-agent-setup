@@ -203,7 +203,7 @@ describe("Git transport", () => {
 	test.each([
 		["https://github.com/glockyco/notes.git"],
 		["git@github.com:glockyco/notes.git"],
-		["ssh://git@github.com/GLOCKYCO/notes.git"],
+		["ssh://git@GITHUB.COM/GLOCKYCO/notes.git"],
 		[undefined],
 	])("keeps the personal grammar for origin %s", async origin => {
 		const root = mkdtempSync(join(tmpdir(), "personal commit mock test "));

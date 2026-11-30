@@ -151,7 +151,7 @@ function isPersonalOrigin(origin: string): boolean {
 	return (
 		url !== null &&
 		(url.protocol === "https:" || url.protocol === "http:" || url.protocol === "ssh:") &&
-		url.hostname === "github.com" &&
+		url.hostname.toLowerCase() === "github.com" &&
 		GITHUB_OWNER_PATH.test(url.pathname)
 	);
 }

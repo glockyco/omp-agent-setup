@@ -119,15 +119,30 @@ function* editTargets(input: Record<string, unknown>): Generator<string> {
 			if (typeof rename === "string") yield rename;
 		}
 	}
-	if (typeof input.input !== "string") return;
-	let mode: "hashline" | "patch" | "sloppy" | undefined;
-	for (const row of input.input.split(/\r?\n/)) {
+	const patch = typeof input.input === "string" ? input.input : input._input;
+	if (typeof patch !== "string") return;
+	let mode: "hashline" | "patch" | "sloppy" | "magic" | undefined;
+	let fenced = false;
+	for (const row of patch.split(/\r?\n/)) {
 		const line = row.trim();
+		if (!mode || mode === "magic") {
+			const header = fenced ? undefined : /^# +(\S.*?)\s*$/.exec(row)?.[1];
+			if (header) {
+				mode = "magic";
+				yield header;
+				continue;
+			}
+			if (mode === "magic") {
+				if (line.startsWith("```")) fenced = !fenced;
+				continue;
+			}
+		}
 		if (!mode || mode === "hashline") {
-			const header = unwrap(line);
+			const legacy = /^¶+\s*(.*?)#[\da-f]{4}$/i.exec(line)?.[1];
+			const header = legacy ?? unwrap(line);
 			if (header !== line) {
 				mode = "hashline";
-				yield header;
+				yield /^(["'])(.*)\1$/.exec(header)?.[2] ?? header;
 				continue;
 			}
 			const move = /^MV\s+(.+)$/.exec(line)?.[1];
