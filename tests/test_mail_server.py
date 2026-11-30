@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
+import urllib.request
 
 # Importing the server must not write __pycache__ into the plugin payload or the installed release.
 sys.dont_write_bytecode = True
@@ -194,6 +196,11 @@ class Outlook(unittest.TestCase):
         self.assertEqual(record[0][0], "powershell")
         self.assertEqual(self.request_of(record[0]), {"op": "search", "text": "trailing spaces", "from": "Mario"})
 
+    def test_a_single_match_is_still_a_list(self):
+        backend = mail.OutlookBackend({}, self.answer({"result": {**summary("x", "E1", "2026-11-19T10:50:10"), "id": "E1"}}, []))
+        self.assertEqual([m["id"] for m in backend.search({"text": "x"})], ["scch:E1"])
+        self.assertEqual([m["id"] for m in backend.thread("E1")], ["scch:E1"])
+
     def test_a_timeout_is_unreachable(self):
         def runner(command, timeout):
             raise subprocess.TimeoutExpired(command, timeout)
@@ -265,14 +272,140 @@ class Thunderbird(unittest.TestCase):
         text, _ = call(mail.Server({"scch": self.backend}), "search", {"text": "Hubert"})
         self.assertIn("Thunderbird's copy of the SCCH mailbox was last updated", text)
 
-    def test_drafts_point_to_korolev(self):
-        text, failed = call(mail.Server({"scch": self.backend}), "draft", {"to": "x@y", "subject": "s", "body": "b"})
+    def drafts(self, saved=None, answer=None):
+        self.store = MemoryStore(saved if saved is not None else {"address": "johann@scch.at", "refreshToken": "r1"})
+        self.imap = FakeImap()
+        self.tokens = []
+
+        def opener(request):
+            self.tokens.append(dict(urllib.parse.parse_qsl(request.data.decode())))
+            return json.dumps(answer or {"access_token": "a1", "refresh_token": "r2", "expires_in": 3600}).encode()
+
+        self.backend.drafts = mail.ImapDrafts(store=self.store, opener=opener, connect=lambda: self.imap)
+        return mail.Server({"scch": self.backend})
+
+    def test_a_reply_draft_joins_the_conversation_in_drafts(self):
+        text, failed = call(self.drafts(), "draft", {"replyTo": "scch:mid:a2@x", "replyAll": True, "body": "Thanks, Brian!"})
+        self.assertFalse(failed, text)
+        self.assertIn("Nothing was sent.", text)
+        folder, flags, raw = self.imap.appended
+        self.assertEqual((folder, flags), ('"Drafts"', "(\\Draft \\Seen)"))
+        draft = email.message_from_bytes(raw)
+        self.assertEqual(draft["In-Reply-To"], "<a2@x>")
+        self.assertEqual(draft["References"], "<a1@x> <a2@x>")
+        self.assertEqual(draft["Subject"], "RE: New AQUA version on GitHub")
+        self.assertEqual(draft["To"], "Brian <brian@andritz.com>")
+        self.assertIsNone(draft["Cc"], "reply-all leaves the signed-in address out")
+        self.assertEqual(draft["From"], "johann@scch.at")
+        body = draft.get_payload(decode=True).decode("utf-8")
+        self.assertTrue(body.startswith("Thanks, Brian!"))
+        self.assertIn("> I will address these issues ASAP.", body)
+        self.assertEqual(self.imap.auth, "user=johann@scch.at\x01auth=Bearer a1\x01\x01")
+
+    def test_explicit_fields_override_the_reply(self):
+        call(self.drafts(), "draft", {"replyTo": "scch:mid:a2@x", "to": "mario@scch.at", "subject": "Other", "body": "b"})
+        draft = email.message_from_bytes(self.imap.appended[2])
+        self.assertEqual((draft["To"], draft["Subject"]), ("mario@scch.at", "Other"))
+
+    def test_a_rotated_refresh_token_replaces_the_stored_one(self):
+        call(self.drafts(), "draft", {"to": "x@y", "subject": "s", "body": "b"})
+        self.assertEqual(self.tokens[0]["refresh_token"], "r1")
+        self.assertEqual(self.store.value["refreshToken"], "r2")
+
+    def test_an_expired_sign_in_names_the_command_and_saves_nothing(self):
+        server = self.drafts(answer={"error": "invalid_grant", "error_description": "AADSTS700082: expired"})
+        text, failed = call(server, "draft", {"to": "x@y", "subject": "s", "body": "b"})
         self.assertTrue(failed)
-        self.assertIn("Korolev", text)
+        self.assertIn("sign-in", text)
+        self.assertIn("nothing was saved or sent", text)
+        self.assertIsNone(self.imap.appended)
+
+    def test_no_sign_in_names_the_command(self):
+        server = self.drafts(saved={})
+        text, failed = call(server, "draft", {"to": "x@y", "subject": "s", "body": "b"})
+        self.assertTrue(failed)
+        self.assertIn("server.py sign-in", text)
+        self.assertEqual(self.tokens, [])
+
+    def test_searching_and_reading_never_need_the_sign_in(self):
+        server = self.drafts()
+        self.store.load = lambda: self.fail("search or read touched the sign-in")
+        call(server, "search", {"text": "ASAP"})
+        call(server, "read", {"id": "scch:mid:a2@x"})
 
     def test_no_copy_is_unreachable(self):
         with self.assertRaises(mail.Unreachable):
             mail.ThunderbirdBackend({}, root=self.root / "missing").search({"text": "x"})
+
+
+class MemoryStore:
+    def __init__(self, value):
+        self.value = value
+
+    def load(self):
+        return self.value
+
+    def save(self, value):
+        self.value = value
+
+
+class FakeImap:
+    def __init__(self):
+        self.appended = None
+        self.auth = None
+
+    def authenticate(self, mechanism, answer):
+        assert mechanism == "XOAUTH2"
+        self.auth = answer(b"").decode()
+
+    def list(self):
+        return "OK", [b'(\\HasNoChildren) "/" Inbox', b'(\\HasNoChildren \\Drafts) "/" Drafts']
+
+    def append(self, folder, flags, when, raw):
+        self.appended = (folder, flags, raw)
+        return "OK", [b"APPEND completed"]
+
+    def logout(self):
+        pass
+
+
+class SignIn(unittest.TestCase):
+    def test_the_browser_answer_is_exchanged_and_stored(self):
+        claims = base64.urlsafe_b64encode(json.dumps({"preferred_username": "Johann.Glock@scch.at"}).encode()).decode().rstrip("=")
+        exchanged = []
+
+        def browser(link):
+            query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(link).query))
+            self.assertEqual(query["client_id"], mail.CLIENT_ID)
+            self.assertEqual(query["code_challenge_method"], "S256")
+            redirect = query["redirect_uri"].replace("localhost", "127.0.0.1")
+            urllib.request.urlopen(f"{redirect}/?code=c1&state={query['state']}", timeout=5).read()
+
+        def opener(request):
+            exchanged.append(dict(urllib.parse.parse_qsl(request.data.decode())))
+            return json.dumps({"refresh_token": "r1", "id_token": f"h.{claims}.s"}).encode()
+
+        store = MemoryStore(None)
+        self.assertEqual(mail.sign_in(store, opener, browser), "Johann.Glock@scch.at")
+        self.assertEqual(exchanged[0]["code"], "c1")
+        self.assertTrue(exchanged[0]["code_verifier"])
+        self.assertEqual(store.value, {"address": "Johann.Glock@scch.at", "refreshToken": "r1"})
+
+    def test_the_keychain_secret_never_reaches_the_command_line(self):
+        calls = []
+        keychain = mail.Keychain(lambda command, **kw: calls.append((command, kw)) or subprocess.CompletedProcess(command, 0, b"", b""))
+        keychain.save({"address": "johann@scch.at", "refreshToken": "secret-token"})
+        command, kw = calls[0]
+        secret = base64.b64encode(json.dumps({"address": "johann@scch.at", "refreshToken": "secret-token"}).encode()).decode()
+        self.assertEqual(command, ["/usr/bin/security", "-i"])
+        self.assertIn(secret.encode(), kw["input"])
+
+
+class NeverSends(unittest.TestCase):
+    def test_the_server_has_no_way_to_send(self):
+        source = (PLUGIN_ROOT / "mail" / "server.py").read_text(encoding="utf-8")
+        self.assertNotIn("smtplib", source)
+        self.assertEqual(set(re.findall(r"\bimap\.(\w+)\(", source)), {"authenticate", "list", "append", "logout"})
 
 
 class Fastmail(unittest.TestCase):

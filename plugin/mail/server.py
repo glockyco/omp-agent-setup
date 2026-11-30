@@ -3,7 +3,8 @@
 
 Backends:
   scch      on Windows, classic Outlook through COM, run by outlook.ps1. Elsewhere,
-            Thunderbird's local copy of the SCCH mailbox, read only.
+            Thunderbird's local copy of the SCCH mailbox for reading, and IMAP with a sign-in
+            of its own for drafts (`server.py sign-in`)
   fastmail  Fastmail over JMAP with a token that may only read mail: private mail, the
             accounts Fastmail fetches and the imported AAU mailbox
 
@@ -12,10 +13,20 @@ fastmailTokenFile, serviceAddresses and thunderbirdProfile.
 """
 
 import base64
+import hashlib
+import http.server
+import imaplib
+import secrets
+import socket
+import threading
+import time
+import urllib.parse
+import webbrowser
 from collections.abc import Callable
 import configparser
 import datetime
 import email
+import email.message
 import email.header
 import email.utils
 import fnmatch
@@ -154,15 +165,20 @@ class OutlookBackend:
     def mail(raw: dict) -> dict:
         return {**raw, "id": f"scch:{raw['id']}"}
 
+    @staticmethod
+    def listed(value) -> list[dict]:
+        # PowerShell's switch unrolls a one-element array, so a single match arrives as an object.
+        return [value] if isinstance(value, dict) else list(value or [])
+
     def search(self, query: dict) -> list[dict]:
         request = {"op": "search", **{k: query[k] for k in ("text", "from", "to", "since", "until", "limit") if query.get(k)}}
-        return [self.mail(m) for m in self.call(request) or []]
+        return [self.mail(m) for m in self.listed(self.call(request))]
 
     def read(self, native: str) -> dict:
         return self.mail(self.call({"op": "read", "id": native}))
 
     def thread(self, native: str) -> list[dict]:
-        return [self.mail(m) for m in self.call({"op": "thread", "id": native}) or []]
+        return [self.mail(m) for m in self.listed(self.call({"op": "thread", "id": native}))]
 
     def draft(self, args: dict) -> dict:
         request = {"op": "draft", **{k: args[k] for k in ("to", "cc", "subject", "body", "replyAll") if args.get(k)}}
@@ -244,9 +260,10 @@ class ThunderbirdBackend:
 
     name = "scch"
 
-    def __init__(self, config: dict, root: Path | None = None):
+    def __init__(self, config: dict, root: Path | None = None, drafts: "ImapDrafts | None" = None):
         self.profile = config.get("thunderbirdProfile")
         self.root = root or thunderbird_root()
+        self.drafts = drafts or ImapDrafts()
 
     def account(self) -> Path:
         profiles = [Path(os.path.expanduser(self.profile))] if self.profile else thunderbird_profiles(self.root)
@@ -346,7 +363,13 @@ class ThunderbirdBackend:
         return sorted(members.values(), key=moment)
 
     def draft(self, args: dict) -> dict:
-        raise MailError("drafts of SCCH mail can only be saved on Korolev, where Outlook runs. On this computer the SCCH mailbox is Thunderbird's read-only copy.")
+        original = None
+        if args.get("replyTo"):
+            backend, native = split_id(args["replyTo"])
+            if backend != self.name:
+                raise MailError("a reply draft needs the id of an SCCH mail")
+            original = self.find(native)[1]
+        return self.drafts.save(args, original)
 
     def freshness(self) -> str:
         """Thunderbird updates its copy only while it runs, so agents need to know how old it is."""
@@ -355,7 +378,7 @@ class ThunderbirdBackend:
         return f"scch: Thunderbird's copy of the SCCH mailbox was last updated {stamp}"
 
 
-# --- fastmail: JMAP -------------------------------------------------------------------------
+# --- scch drafts elsewhere: IMAP with a sign-in of the server's own -------------------------
 
 Opener = Callable[[urllib.request.Request], bytes]
 
@@ -363,6 +386,213 @@ Opener = Callable[[urllib.request.Request], bytes]
 def open_url(request: urllib.request.Request) -> bytes:
     with urllib.request.urlopen(request, timeout=30) as response:
         return response.read()
+
+
+# Thunderbird's public Microsoft registration (OAuth2Providers.sys.mjs). SCCH lets it reach
+# IMAP without admin approval, which an own registration would need.
+CLIENT_ID = "9e5f94bc-e8a4-4e73-b8be-63364c29d753"
+AUTHORITY = "https://login.microsoftonline.com/organizations/oauth2/v2.0"
+IMAP_SCOPE = "https://outlook.office.com/IMAP.AccessAsUser.All offline_access"
+KEYCHAIN_SERVICE = "omp-mail-scch"
+SIGN_IN = f"run `python {Path(__file__).resolve()} sign-in` on this computer and sign in to the SCCH account in the browser"
+
+
+class Keychain:
+    """Keeps the sign-in in the macOS keychain. `security -i` reads the secret from standard
+    input, so it never shows in the process list."""
+
+    def __init__(self, runner: Callable[..., subprocess.CompletedProcess] = subprocess.run):
+        self.runner = runner
+
+    def load(self) -> dict | None:
+        done = self.runner(["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"],
+                           capture_output=True)
+        if done.returncode != 0:
+            return None
+        return json.loads(base64.b64decode(done.stdout.strip()))
+
+    def save(self, value: dict) -> None:
+        secret = base64.b64encode(json.dumps(value).encode("utf-8")).decode("ascii")
+        command = f"add-generic-password -U -s {KEYCHAIN_SERVICE} -a {value['address']} -w {secret}\n"
+        done = self.runner(["/usr/bin/security", "-i"], input=command.encode("ascii"), capture_output=True)
+        if done.returncode != 0:
+            raise MailError(f"cannot store the sign-in in the keychain: {done.stderr.decode(errors='replace').strip()}")
+
+
+def post_form(url: str, fields: dict, opener: Opener) -> dict:
+    request = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode("ascii"), method="POST")
+    request.add_header("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        return json.loads(opener(request))
+    except urllib.error.HTTPError as exc:
+        try:
+            return json.loads(exc.read())
+        except ValueError:
+            raise Unreachable(f"Microsoft's sign-in refused the request: HTTP {exc.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise Unreachable(f"Microsoft's sign-in cannot be reached: {exc}") from None
+
+
+def token_claims(id_token: str) -> dict:
+    payload = id_token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+
+
+class _Redirect(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if "code" not in query and "error" not in query:
+            self.send_error(404)
+            return
+        self.server.query = query
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write("The browser part of the sign-in is done. You can close this tab.".encode("utf-8"))
+        self.server.answered.set()
+
+    def log_message(self, *args):
+        pass
+
+
+def sign_in(store=None, opener: Opener = open_url, browser: Callable[[str], object] = webbrowser.open) -> str:
+    """Signs in through the system browser with PKCE and stores the refresh token and address."""
+    store = store or Keychain()
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+    state = secrets.token_urlsafe(16)
+    listeners = [http.server.HTTPServer(("127.0.0.1", 0), _Redirect)]
+    port = listeners[0].server_address[1]
+    try:
+        # Browsers may resolve localhost to ::1 first, so the same port listens there too.
+        listeners.append(type("V6", (http.server.HTTPServer,), {"address_family": socket.AF_INET6})(("::1", port), _Redirect))
+    except OSError:
+        pass
+    answered = threading.Event()
+    for listener in listeners:
+        listener.query, listener.answered = None, answered
+        threading.Thread(target=listener.serve_forever, daemon=True).start()
+    redirect = f"http://localhost:{port}"
+    scope = IMAP_SCOPE + " openid email"
+    link = f"{AUTHORITY}/authorize?" + urllib.parse.urlencode({
+        "client_id": CLIENT_ID, "response_type": "code", "redirect_uri": redirect, "scope": scope,
+        "code_challenge": challenge, "code_challenge_method": "S256", "state": state, "prompt": "select_account"})
+    print(f"Sign in to the SCCH account in the browser. If no browser opens, open this link:\n{link}", file=sys.stderr)
+    browser(link)
+    answered.wait(300)
+    for listener in listeners:
+        listener.shutdown()
+        listener.server_close()
+    query = next((l.query for l in listeners if l.query), {})
+    if not query:
+        raise MailError("no answer from the browser within 5 minutes")
+    if query.get("state", [""])[0] != state:
+        raise MailError(f"the sign-in failed: {query.get('error_description', query.get('error', ['wrong state']))[0]}")
+    answer = post_form(f"{AUTHORITY}/token", {
+        "client_id": CLIENT_ID, "grant_type": "authorization_code", "code": query.get("code", [""])[0],
+        "redirect_uri": redirect, "code_verifier": verifier, "scope": scope}, opener)
+    if "refresh_token" not in answer:
+        raise MailError(f"the sign-in failed: {answer.get('error_description') or answer.get('error')}")
+    claims = token_claims(answer["id_token"])
+    address = claims.get("email") or claims.get("preferred_username")
+    store.save({"address": address, "refreshToken": answer["refresh_token"]})
+    return address
+
+
+def draft_message(args: dict, address: str, original=None) -> email.message.EmailMessage:
+    """Builds the draft as a reply in the original's conversation, or as a new mail."""
+    draft = email.message.EmailMessage()
+    draft["From"] = address
+    to, cc, subject, body = "", "", "", args.get("body") or ""
+    if original is not None:
+        own = address.lower()
+        to = header(original, "Reply-To") or header(original, "From")
+        if args.get("replyAll"):
+            others = email.utils.getaddresses([header(original, "To"), header(original, "Cc")])
+            known = {a.lower() for _, a in email.utils.getaddresses([to])} | {own}
+            cc = ", ".join(email.utils.formataddr(p) for p in others if p[1] and p[1].lower() not in known)
+        subject = header(original, "Subject")
+        if not re.match(r"(re|aw)\s*:", subject, re.IGNORECASE):
+            subject = "Re: " + subject
+        mid = header(original, "Message-ID")
+        draft["In-Reply-To"] = mid
+        draft["References"] = " ".join(filter(None, [header(original, "References"), mid]))
+        quoted = "\n".join("> " + line for line in message_text(original)[0].splitlines())
+        body += f"\n\nOn {header(original, 'Date')}, {header(original, 'From')} wrote:\n{quoted}\n"
+    to, cc, subject = args.get("to") or to, args.get("cc") or cc, args.get("subject") or subject
+    if not to:
+        raise MailError("a new mail needs to and subject")
+    draft["To"], draft["Subject"] = to, subject
+    if cc:
+        draft["Cc"] = cc
+    draft["Date"] = email.utils.formatdate(localtime=True)
+    draft["Message-ID"] = email.utils.make_msgid(domain=address.rpartition("@")[2] or None)
+    draft.set_content(body)
+    return draft
+
+
+class ImapDrafts:
+    """Saves drafts in the SCCH mailbox's Drafts folder. It only lists folders and appends."""
+
+    def __init__(self, store=None, opener: Opener = open_url, connect: Callable[[], imaplib.IMAP4] | None = None):
+        self.store = store or Keychain()
+        self.opener = opener
+        self.connect = connect or (lambda: imaplib.IMAP4_SSL(SCCH_IMAP_HOST, 993, timeout=LOCAL_TIMEOUT))
+        self.access = None
+
+    def token(self) -> tuple[str, str]:
+        if self.access and self.access[2] > time.time():
+            return self.access[0], self.access[1]
+        saved = self.store.load()
+        if not saved:
+            raise MailError(f"no sign-in for SCCH drafts is stored, so nothing was saved or sent. To save drafts, {SIGN_IN}.")
+        answer = post_form(f"{AUTHORITY}/token", {
+            "client_id": CLIENT_ID, "grant_type": "refresh_token",
+            "refresh_token": saved["refreshToken"], "scope": IMAP_SCOPE}, self.opener)
+        if "access_token" not in answer:
+            reason = answer.get("error_description") or answer.get("error")
+            raise MailError(f"the sign-in for SCCH drafts is no longer valid ({reason}), so nothing was saved or sent. To sign in again, {SIGN_IN}.")
+        if answer.get("refresh_token"):
+            # Microsoft rotates refresh tokens, so the new one replaces the stored one.
+            self.store.save({**saved, "refreshToken": answer["refresh_token"]})
+        self.access = (saved["address"], answer["access_token"], time.time() + int(answer.get("expires_in", 3600)) - 60)
+        return saved["address"], answer["access_token"]
+
+    @staticmethod
+    def drafts_folder(listing: list) -> str:
+        for line in listing:
+            text = line.decode("utf-8", errors="replace") if isinstance(line, bytes) else str(line)
+            match = re.match(r'\((?P<flags>[^)]*)\) (?:"[^"]*"|NIL) (?P<name>.+)$', text)
+            if match and "\\drafts" in match["flags"].lower():
+                return match["name"].strip('"')
+        return "Drafts"
+
+    def save(self, args: dict, original=None) -> dict:
+        address, access = self.token()
+        message = draft_message(args, address, original)
+        try:
+            imap = self.connect()
+            try:
+                imap.authenticate("XOAUTH2", lambda _: f"user={address}\x01auth=Bearer {access}\x01\x01".encode("utf-8"))
+                folder = self.drafts_folder(imap.list()[1] or [])
+                status, detail = imap.append(f'"{folder}"', "(\\Draft \\Seen)", imaplib.Time2Internaldate(time.time()),
+                                             message.as_bytes())
+            finally:
+                try:
+                    imap.logout()
+                except (imaplib.IMAP4.error, OSError):
+                    pass
+        except imaplib.IMAP4.error as exc:
+            raise MailError(f"the SCCH mailbox refused the draft: {exc}. Nothing was saved or sent.") from None
+        except OSError as exc:
+            raise Unreachable(f"the SCCH mailbox cannot be reached over IMAP: {exc}") from None
+        if status != "OK":
+            raise MailError(f"the SCCH mailbox refused the draft: {detail}. Nothing was saved or sent.")
+        return {"id": "scch:mid:" + message["Message-ID"].strip("<>"), "subject": message["Subject"],
+                "to": message["To"], "cc": message.get("Cc", "")}
+
+
+# --- fastmail: JMAP -------------------------------------------------------------------------
 
 
 class FastmailBackend:
@@ -779,6 +1009,13 @@ def serve(server: Server, stdin=None, stdout=None) -> None:
 
 
 def main() -> int:
+    if sys.argv[1:] == ["sign-in"]:
+        try:
+            print(f"Signed in as {sign_in()}. Drafts of SCCH mail now go to its Drafts folder.")
+        except (MailError, Unreachable) as exc:
+            print(f"sign-in failed: {exc}", file=sys.stderr)
+            return 1
+        return 0
     config = load_config()
     scch = OutlookBackend(config) if sys.platform == "win32" else ThunderbirdBackend(config)
     serve(Server({"scch": scch, "fastmail": FastmailBackend(config)}))
