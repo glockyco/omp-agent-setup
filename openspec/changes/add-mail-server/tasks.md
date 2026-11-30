@@ -2,13 +2,13 @@
 
 ## 1. Server and protocol
 
-- [ ] 1.1 Add `plugin/mail/server.py` with the stdio MCP handshake, `tools/list`, `tools/call`, `resources/list` and `resources/read`, and `plugin/.mcp.json` that starts it on Windows and POSIX. Verify with a Python test that drives the server over stdio with a fake backend and checks the four tools, a resource read and the external-content marking.
-- [ ] 1.2 Add the configuration reader and the result format for unreachable backends. Verify with tests for a missing token file, a missing configuration and one backend failing while the other answers.
+- [x] 1.1 Add `plugin/mail/server.py` with the stdio MCP handshake, `tools/list`, `tools/call`, `resources/list` and `resources/read`, and `plugin/.mcp.json` that starts it on Windows and POSIX. Verify with a Python test that drives the server over stdio with a fake backend and checks the four tools, a resource read and the external-content marking.
+- [x] 1.2 Add the configuration reader and the result format for unreachable backends. Verify with tests for a missing token file, a missing configuration and one backend failing while the other answers.
 
 ## 2. Backends
 
 - [ ] 2.1 Add `plugin/mail/outlook.ps1` for search, read, thread and draft, and the `scch` backend that runs it locally or over SSH. Verify on Korolev that searching "trailing spaces" finds Mario's reply in `Inbox\Projects\ANITA` in under 5 seconds, that the thread of the 2026-11-19 release mail lists the sent mail and both replies in order, and that a draft reply appears in Drafts. Verify with a test that the script contains no `Send` call.
-- [ ] 2.2 Add the `fastmail` backend over JMAP with the service-mail filter. Verify with tests on recorded JMAP answers, and on the Mac that a search finds a mail from the imported AAU mailbox and leaves out a Masked Email newsletter by default.
+- [x] 2.2 Add the `fastmail` backend over JMAP with the service-mail filter. Verify with tests on recorded JMAP answers, and on the Mac that a search finds a mail from the imported AAU mailbox and leaves out mail to a service address by default.
 - [ ] 2.3 Deliver the Fastmail token on Korolev at `~/.config/credentials/fastmail-token` through chezmoi in `nix-config`, as on the Mac. Verify that the `fastmail` backend answers on Korolev.
 
 ## 3. Rule, registration and documentation
