@@ -14,7 +14,7 @@ omp plugin install --scope user personal@glockyco
 omp plugin list
 ```
 
-Start a new OMP session to load the plugin. Use the plugin manager as the only installation path, so OMP does not discover duplicate copies. Do not also pass `--extension` or `--plugin-dir`, or copy the plugin's rules, skills, or commands into your configuration.
+Start a new OMP session to load the plugin. Use the plugin manager as the only installation path so OMP does not discover duplicate copies. Do not also pass `--extension` or `--plugin-dir`, or copy the plugin's rules or skills into your configuration.
 
 Install the external tools for the capabilities you use. Vault access needs the official Bitwarden CLI `bw` on PATH. The research helper and the mail server need Python 3, the mail server as `python` on PATH, and literature surveys need `omp` on PATH for their model calls. Language-server overrides in [plugin/lsp/lsp.json](plugin/lsp/lsp.json) need the corresponding server executables on PATH and matching project markers.
 
@@ -36,18 +36,7 @@ Start a new session afterwards. `/reload-plugins` does not load new extension mo
 
 Ask OMP to create a commit, investigate research evidence, survey the literature on a topic, draft a paper section, check material with persona trials, [compare options](plugin/skills/compare-options/SKILL.md) for text that players see and visible design in game projects, work with the `notes` vault, or prepare its weekly review. The [skills](plugin/skills) describe when each workflow applies and its prerequisites. The [rules](plugin/rules) apply across sessions and cover commits, prose, documentation, comparisons, project handoffs and reading mail.
 
-The plugin exposes OpenSpec commands with the `/personal:` prefix:
-
-```text
-/personal:opsx-propose
-/personal:opsx-explore
-/personal:opsx-apply
-/personal:opsx-update
-/personal:opsx-sync
-/personal:opsx-archive
-```
-
-Follow each command's prompts in the repository you want to change. The [generated command definitions](plugin/commands) describe their inputs. Generated instructions may use `/opsx-*` as shorthand, but the installed commands need the prefix.
+Ask OMP to propose, explore, apply, update, sync, or archive an OpenSpec change. To load a workflow by name, type `/skill:openspec-<name>`, for example `/skill:openspec-propose`. Use `/skill:openspec` for help choosing a workflow. The [generated skills](plugin/skills) describe each workflow.
 
 ## Annotate in the browser
 
@@ -92,7 +81,7 @@ POSIX:
 ```sh
 set -eu
 version="$(openspec --version)"
-test "$version" = "1.14.3" || { echo "Expected OpenSpec 1.14.3, observed $version. Ask the host tool owner to correct it." >&2; exit 1; }
+test "$version" = "2.2.0" || { echo "Expected OpenSpec 2.2.0, observed $version. Ask the host tool owner to correct it." >&2; exit 1; }
 help="$(openspec validate --help)"
 printf '%s\n' "$help" | grep -q -- --archived || { echo "OpenSpec lacks validate --archived." >&2; exit 1; }
 export CI=1 OPENSPEC_TELEMETRY=0
@@ -105,7 +94,7 @@ PowerShell:
 ```powershell
 $version = & openspec --version
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-if ($version.Trim() -ne '1.14.3') { Write-Error "Expected OpenSpec 1.14.3, observed $version. Ask the host tool owner to correct it."; exit 1 }
+if ($version.Trim() -ne '2.2.0') { Write-Error "Expected OpenSpec 2.2.0, observed $version. Ask the host tool owner to correct it."; exit 1 }
 $help = & openspec validate --help
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (-not ($help -match '--archived')) { Write-Error 'OpenSpec lacks validate --archived.'; exit 1 }
@@ -130,7 +119,7 @@ bun run ci
 
 Before requesting review, inspect the pull request's individual CI checks. The [path-selection contract](openspec/specs/repository/ci-path-classification/spec.md) explains when native gates run or are skipped. A skipped native gate has no runner log to inspect. Shared OpenSpec validation must still pass, so fix artifact errors rather than treating skipped native work as complete validation. Follow [AGENTS.md](AGENTS.md#checks) for local checks.
 
-Select the OpenSpec CLI only through the exact development dependency in [package.json](package.json). Renovate leaves it alone, because a change to the manifest alone cannot pass. After updating it, install the updated dependencies and run `bun run sync:openspec-adapters` to refresh the reusable workflow, both offline-hook snippets above, and the generated adapters together. Refresh the independent [Nix npm lock](nix/openspec/package-lock.json) and its fixed hashes for the same selection. The native toolchain and adapter checks reject stale generated mirrors, and the native toolchain check also rejects a Nix lock with a different root version.
+Follow the [dependency update procedure](AGENTS.md#dependency-updates) to update the pinned OpenSpec CLI, regenerate the skills and refresh the workflow and offline hook pins together.
 
 ## License
 

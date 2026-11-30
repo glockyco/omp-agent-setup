@@ -20,33 +20,13 @@
         "x86_64-linux"
       ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
-
-      # Regenerates the OpenSpec adapters into "$scratch/.omp".
-      #
-      # The generator only writes into a project root, so it runs against a
-      # throwaway root holding nothing but an openspec config. Callers set
-      # "$adapterConfig" first and read the result afterwards; both the sync app
-      # and the freshness check use this, so generation and verification cannot
-      # disagree about how the payload is produced.
-      generateAdapters = ''
-        scratch="$(mktemp -d)"
-        trap 'rm -rf "$scratch"' EXIT
-        mkdir -p "$scratch/openspec"
-        cp "$adapterConfig" "$scratch/openspec/config.yaml"
-        (
-          cd "$scratch"
-          CI=1 OPENSPEC_TELEMETRY=0 openspec init --tools oh-my-pi . >/dev/null
-        )
-      '';
     in
     {
       packages = forAllSystems (system: {
         openspec = nixpkgs.legacyPackages.${system}.callPackage ./nix/openspec/package.nix { };
       });
 
-      # The only sanctioned writer of the generated payload. Everything else,
-      # including the repository formatter, leaves those paths alone so that
-      # reproducing them byte for byte stays a meaningful check.
+      # Use the same generator as native synchronization, with the Nix CLI.
       apps = forAllSystems (
         system:
         let
@@ -54,7 +34,6 @@
           openspec = self.packages.${system}.openspec;
           sync = pkgs.writeShellApplication {
             name = "sync-openspec-adapters";
-            runtimeInputs = [ openspec ];
             text = ''
               repo="$PWD"
               if [ ! -f "$repo/plugin/package.json" ] || [ ! -f "$repo/openspec/config.yaml" ]; then
@@ -62,18 +41,7 @@
                 exit 1
               fi
 
-              adapterConfig="$repo/openspec/config.yaml"
-              ${generateAdapters}
-
-              rm -rf "$repo/plugin/commands"
-              rm -rf "$repo"/plugin/skills/openspec-*
-              cp -R "$scratch/.omp/commands" "$repo/plugin/commands"
-              cp -R "$scratch"/.omp/skills/openspec-* "$repo/plugin/skills/"
-              chmod -R u+w "$repo/plugin/commands" "$repo"/plugin/skills/openspec-*
-
-              commands=( "$repo"/plugin/commands/*.md )
-              skills=( "$repo"/plugin/skills/openspec-*/ )
-              echo "Synced ''${#commands[@]} commands and ''${#skills[@]} skills into plugin/."
+              exec ${nixpkgs.lib.getExe pkgs.bun} "$repo/scripts/openspec-adapters.ts" sync ${nixpkgs.lib.getExe openspec}
             '';
           };
         in
@@ -211,29 +179,26 @@
           openspec-adapters =
             pkgs.runCommand "personal-omp-plugin-openspec-adapters"
               {
-                nativeBuildInputs = [
-                  openspec
-                  pkgs.diffutils
-                ];
+                nativeBuildInputs = [ pkgs.bun ];
+                source = nixpkgs.lib.fileset.toSource {
+                  root = ./.;
+                  fileset = nixpkgs.lib.fileset.unions [
+                    ./.github/workflows/openspec.yml
+                    ./README.md
+                    ./package.json
+                    ./openspec/config.yaml
+                    ./plugin
+                    ./scripts/check-toolchain.ts
+                    ./scripts/openspec-adapters.ts
+                    ./scripts/openspec-skill-policy.ts
+                  ];
+                };
               }
               ''
                 export HOME="$TMPDIR/home"
                 mkdir -p "$HOME"
 
-                adapterConfig=${./openspec/config.yaml}
-                ${generateAdapters}
-
-                # diff reports a missing or extra adapter as "Only in ...", so a
-                # payload that lacks a generated file fails as loudly as one that
-                # differs from it.
-                diff -ru ${./plugin}/commands "$scratch/.omp/commands"
-                for generated in "$scratch"/.omp/skills/openspec-*; do
-                  diff -ru "${./plugin}/skills/$(basename "$generated")" "$generated"
-                done
-
-                payload=( ${./plugin}/skills/openspec-*/ )
-                generated=( "$scratch"/.omp/skills/openspec-*/ )
-                test "''${#payload[@]}" = "''${#generated[@]}"
+                bun "$source/scripts/openspec-adapters.ts" check ${nixpkgs.lib.getExe openspec}
 
                 touch "$out"
               '';

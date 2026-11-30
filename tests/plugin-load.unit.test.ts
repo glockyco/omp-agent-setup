@@ -49,7 +49,7 @@ describe("packaged plugin", () => {
 
 	test("contains exactly the selected skills, rules, and LSP overrides", async () => {
 		const skills = readdirSync(join(pluginRoot, "skills")).filter(
-			skill => !skill.startsWith("openspec-"),
+			skill => skill !== "openspec" && !skill.startsWith("openspec-"),
 		);
 		expect(skills.sort()).toEqual([
 			"commit-policy",

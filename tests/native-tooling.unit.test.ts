@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkToolchain, openspecMirrors } from "../scripts/check-toolchain.ts";
 import { compareAdapters } from "../scripts/openspec-adapters.ts";
+import { transformSkillMarkdown } from "../scripts/openspec-skill-policy.ts";
 
 const repository = join(import.meta.dir, "..");
 const scratch: string[] = [];
@@ -196,25 +197,28 @@ test("mirror sync rejects non-exact canonical versions and missing or duplicate 
 	}
 });
 
-test("adapter inventory compares bytes and rejects missing/extra commands and skills", () => {
+test("adapter inventory detects drift and missing or extra generated files", () => {
 	const actual = fixture();
 	const expected = fixture();
+	const reference = "skills/openspec/references/answers.md";
 	for (const root of [actual, expected]) {
-		put(root, "commands/opsx-apply.md", "exact\r\n");
+		put(root, reference, "exact\r\n");
 		put(root, "skills/openspec-apply-change/SKILL.md", "skill\n");
 	}
 	expect(compareAdapters(actual, expected)).toEqual([]);
-	put(actual, "commands/opsx-apply.md", "exact\n");
-	expect(compareAdapters(actual, expected)).toContain("Adapter drift: commands/opsx-apply.md");
-	rmSync(join(actual, "commands/opsx-apply.md"));
+	put(actual, reference, "exact\n");
+	expect(compareAdapters(actual, expected)).toEqual([`Adapter drift: ${reference}`]);
+	rmSync(join(actual, reference));
+	rmSync(join(actual, "skills/openspec/references"), { recursive: true });
 	rmSync(join(actual, "skills/openspec-apply-change"), { recursive: true });
-	put(actual, "commands/extra.md", "extra");
+	mkdirSync(join(actual, "commands"));
 	put(actual, "skills/openspec-extra/SKILL.md", "extra");
 	expect(compareAdapters(actual, expected)).toEqual([
-		"Missing adapter: commands/opsx-apply.md",
+		`Missing adapter: ${reference}`,
 		"Missing adapter: skills/openspec-apply-change/SKILL.md",
-		"Extra adapter: commands/extra.md",
+		"Extra adapter: skills/openspec/",
 		"Extra adapter: skills/openspec-extra/SKILL.md",
+		"Extra adapter: commands/",
 	]);
 });
 
@@ -223,6 +227,82 @@ test("adapter freshness rejects an extra empty skill directory", () => {
 	const expected = fixture();
 	mkdirSync(join(actual, "skills/openspec-empty"), { recursive: true });
 	expect(compareAdapters(actual, expected)).toEqual(["Extra adapter: skills/openspec-empty/"]);
+});
+
+test("OpenSpec policy maps each legacy slash spelling and keeps CLI commands and paths", () => {
+	const workflows = [
+		["apply", "openspec-apply-change"],
+		["archive", "openspec-archive-change"],
+		["explore", "openspec-explore"],
+		["propose", "openspec-propose"],
+		["sync", "openspec-sync-specs"],
+		["update", "openspec-update-change"],
+	];
+	const source = workflows.map(([id, skill]) => `/opsx-${id} /opsx:${id} /${skill}`).join("\n");
+	const expected = workflows
+		.map(([, skill]) => Array(3).fill(`/skill:${skill}`).join(" "))
+		.join("\n");
+	const unchanged =
+		"\n`openspec archive` `openspec-archive-change` `/skill:openspec` `~/openspec` `/openspec/specs/`";
+	expect(
+		transformSkillMarkdown("openspec/references/example.md", `${source}\n/openspec${unchanged}`),
+	).toBe(`${expected}\n/skill:openspec${unchanged}`);
+	expect(() => transformSkillMarkdown("openspec/references/example.md", "/opsx:missing")).toThrow(
+		"unmapped legacy invocation",
+	);
+});
+
+test("OpenSpec policy preserves automatic no-root and registered store handling", () => {
+	const source = [
+		"Store selection uses `openspec store list --json` and `--store <id>`.",
+		"- **Auto-selected**: continue without OpenSpec.",
+		"- **Explicit OpenSpec request**: offer `openspec init`.",
+		"",
+		"In both branches, never create the root as a side effect: ask first.",
+	].join("\n");
+	const result = transformSkillMarkdown("openspec-explore/SKILL.md", source);
+	expect(result).toContain("**Auto-selected**: continue without OpenSpec.");
+	expect(result).toContain("use an existing registered store (`--store <id>`)");
+	expect(result).toContain("Do not initialize a consumer repository");
+	expect(result).not.toContain("openspec init");
+	expect(() =>
+		transformSkillMarkdown(
+			"openspec-explore/SKILL.md",
+			source.replace("In both branches", "Otherwise"),
+		),
+	).toThrow("expected one policy anchor");
+});
+
+test("OpenSpec archive policy gates writes before running the store-aware CLI", () => {
+	const source = [
+		"- **Explicit OpenSpec request**: offer `openspec init`.",
+		"",
+		"In both branches, never create the root as a side effect: ask first.",
+		"",
+		"1. Select the root and change.",
+		"2. **Check artifact completion status**",
+		"Use `mv` or skip the remaining tasks.",
+		"- Never copy runtime context, operation guidance, or artifact-rule text verbatim into output files",
+	].join("\n");
+	const result = transformSkillMarkdown("openspec-archive-change/SKILL.md", source);
+	const stop = "report that count and stop before syncing specs or archiving";
+	const archive = '`openspec archive "<name>" --json` with the same selected-root flags';
+	expect(result).toContain(stop);
+	expect(result).toContain(archive);
+	expect(result.indexOf(stop)).toBeLessThan(result.indexOf(archive));
+	expect(result).not.toContain("`mv`");
+	expect(result).toContain("Do not ask for an override.");
+});
+
+test("OpenSpec validation policy adds strict once inside references", () => {
+	expect(
+		transformSkillMarkdown(
+			"openspec/references/example.md",
+			"`openspec validate --specs` and `openspec validate --specs --strict` with the same selected-root flags.",
+		),
+	).toBe(
+		"`openspec validate --specs --strict` and `openspec validate --specs --strict` with the same selected-root flags.",
+	);
 });
 
 test("local selects deterministic units while CI retains every covered integration", () => {

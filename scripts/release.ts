@@ -13,6 +13,7 @@ export const SKILLS = [
 	"commit-policy",
 	"compare-options",
 	"notes",
+	"openspec",
 	"openspec-apply-change",
 	"openspec-archive-change",
 	"openspec-explore",
@@ -24,16 +25,11 @@ export const SKILLS = [
 	"research-paper-writing",
 	"weekly-review",
 ];
-export const COMMANDS = [
-	"opsx-apply",
-	"opsx-archive",
-	"opsx-explore",
-	"opsx-propose",
-	"opsx-sync",
-	"opsx-update",
-];
 /** Support files that a skill reads at run time; losing one breaks the skill, not discovery. */
 export const SKILL_ASSETS = [
+	"skills/openspec/references/answers.md",
+	"skills/openspec/references/where-things-stand.md",
+	"skills/openspec/references/without-skills.md",
 	"skills/research-evidence/scripts/search_index.py",
 	"skills/research-evidence/scripts/survey.py",
 	"skills/research-evidence/scripts/fetch_pdf.py",
@@ -167,11 +163,7 @@ export function validateReleaseTree(root: string, platform = process.platform): 
 		if (!existsSync(join(payload, "skills", skill, "SKILL.md")))
 			findings.push(`skill missing: ${skill}`);
 	}
-	for (const command of COMMANDS) {
-		if (!existsSync(join(payload, "commands", `${command}.md`))) {
-			findings.push(`command missing: ${command}`);
-		}
-	}
+	if (existsSync(join(payload, "commands"))) findings.push("unexpected commands directory");
 	for (const asset of SKILL_ASSETS) {
 		if (!existsSync(join(payload, asset))) findings.push(`skill asset missing: ${asset}`);
 	}
