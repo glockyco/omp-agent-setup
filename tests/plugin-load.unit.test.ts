@@ -55,6 +55,7 @@ describe("packaged plugin", () => {
 		expect(skills.sort()).toEqual([
 			"commit-policy",
 			"compare-options",
+			"finances",
 			"notes",
 			"persona-trials",
 			"research-evidence",

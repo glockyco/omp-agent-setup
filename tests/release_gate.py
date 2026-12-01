@@ -36,6 +36,7 @@ PACKAGE = "@glockyco/personal-omp-plugin"
 SKILLS = [
     "commit-policy",
     "compare-options",
+    "finances",
     "notes",
     "openspec",
     "openspec-apply-change",
