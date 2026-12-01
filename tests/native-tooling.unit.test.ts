@@ -213,12 +213,12 @@ test("adapter inventory detects drift and missing or extra generated files", () 
 	rmSync(join(actual, "skills/openspec-apply-change"), { recursive: true });
 	mkdirSync(join(actual, "commands"));
 	put(actual, "skills/openspec-extra/SKILL.md", "extra");
-	expect(compareAdapters(actual, expected)).toEqual([
-		`Missing adapter: ${reference}`,
-		"Missing adapter: skills/openspec-apply-change/SKILL.md",
-		"Extra adapter: skills/openspec/",
-		"Extra adapter: skills/openspec-extra/SKILL.md",
+	expect(compareAdapters(actual, expected).sort()).toEqual([
 		"Extra adapter: commands/",
+		"Extra adapter: skills/openspec-extra/SKILL.md",
+		"Extra adapter: skills/openspec/",
+		"Missing adapter: skills/openspec-apply-change/SKILL.md",
+		`Missing adapter: ${reference}`,
 	]);
 });
 
