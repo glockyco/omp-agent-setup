@@ -42,6 +42,7 @@ class FakeBackend:
         self.error = error
         self.service = ["*.*[0-9]@fastmail.com"]
         self.drafts = []
+        self.discarded = []
 
     def search(self, query):
         if self.error:
@@ -56,7 +57,15 @@ class FakeBackend:
 
     def draft(self, args):
         self.drafts.append(args)
-        return {"id": "scch:new", "subject": args.get("subject", "Re: x"), "to": args.get("to", "Mario"), "cc": ""}
+        saved = {"id": "scch:new", "subject": args.get("subject", "Re: x"), "to": args.get("to", "Mario"), "cc": "",
+                 "attachments": [Path(p).name for p in args.get("attachments") or []]}
+        if args.get("replaces"):
+            saved["replaced"] = True
+        return saved
+
+    def discard(self, native):
+        self.discarded.append(native)
+        return {}
 
 
 def exchange(server, *messages):
@@ -78,7 +87,7 @@ class Protocol(unittest.TestCase):
         self.scch = FakeBackend("scch", [summary("scch", "a", "2026-11-19T10:50:10", body="Sollte in HDB angepasst werden.")])
         self.server = mail.Server({"scch": self.scch, "fastmail": FakeBackend("fastmail")})
 
-    def test_handshake_lists_the_four_tools_and_the_thread_resource(self):
+    def test_handshake_lists_the_five_tools_and_the_thread_resource(self):
         replies = exchange(
             self.server,
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
@@ -87,7 +96,7 @@ class Protocol(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 3, "method": "resources/templates/list"},
         )
         self.assertEqual(replies[1]["result"]["protocolVersion"], "2025-11-25")
-        self.assertEqual([t["name"] for t in replies[2]["result"]["tools"]], ["search", "read", "thread", "draft"])
+        self.assertEqual([t["name"] for t in replies[2]["result"]["tools"]], ["search", "read", "thread", "draft", "discard"])
         self.assertEqual(replies[3]["result"]["resourceTemplates"][0]["uriTemplate"], "mail://{backend}/thread/{id}")
         self.assertEqual(len(replies), 3)
 
@@ -101,6 +110,57 @@ class Protocol(unittest.TestCase):
     def test_unknown_method_is_an_error(self):
         reply = exchange(self.server, {"jsonrpc": "2.0", "id": 5, "method": "sampling/createMessage"})[5]
         self.assertEqual(reply["error"]["code"], -32601)
+
+
+class DraftTool(unittest.TestCase):
+    def setUp(self):
+        self.scch = FakeBackend("scch")
+        self.server = mail.Server({"scch": self.scch, "fastmail": FakeBackend("fastmail")})
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.report = Path(self.folder.name) / "Travel Expense.xlsx"
+        self.report.write_bytes(b"report")
+
+    def test_the_result_names_the_id_the_attachments_and_the_replaced_draft(self):
+        text, failed = call(self.server, "draft", {"to": "r@scch.at", "subject": "s", "body": "b",
+                                                   "attachments": [str(self.report)], "replaces": "scch:old"})
+        self.assertFalse(failed, text)
+        self.assertIn("id: scch:new", text)
+        self.assertIn("attachments: Travel Expense.xlsx", text)
+        self.assertIn("Replaced scch:old, which is now in Deleted Items.", text)
+        self.assertEqual(self.scch.drafts[0]["attachments"], [str(self.report.resolve())])
+
+    def test_a_missing_attachment_saves_nothing_and_names_the_path(self):
+        missing = str(Path(self.folder.name) / "ticket.pdf")
+        text, failed = call(self.server, "draft", {"to": "r@scch.at", "subject": "s", "body": "b",
+                                                   "attachments": [str(self.report), missing]})
+        self.assertTrue(failed)
+        self.assertIn(missing, text)
+        self.assertIn("nothing was saved", text)
+        self.assertEqual(self.scch.drafts, [])
+
+    def test_a_folder_is_not_an_attachment(self):
+        text, failed = call(self.server, "draft", {"to": "r@scch.at", "subject": "s", "body": "b", "attachments": [self.folder.name]})
+        self.assertTrue(failed)
+        self.assertEqual(self.scch.drafts, [])
+
+    def test_a_failed_move_names_the_draft_still_in_drafts(self):
+        self.scch.draft = lambda args: {"id": "scch:new", "subject": "s", "to": "r", "cc": "", "replaceError": "busy"}
+        text, failed = call(self.server, "draft", {"to": "r@scch.at", "subject": "s", "body": "b", "replaces": "scch:old"})
+        self.assertFalse(failed)
+        self.assertIn("The earlier draft scch:old is still in Drafts", text)
+
+    def test_discard_reaches_the_backend_of_the_id(self):
+        text, failed = call(self.server, "discard", {"id": "scch:old"})
+        self.assertFalse(failed, text)
+        self.assertEqual(self.scch.discarded, ["old"])
+        self.assertIn("Deleted Items", text)
+
+    def test_fastmail_drafts_cannot_be_discarded(self):
+        text, failed = call(mail.Server({"fastmail": mail.FastmailBackend({"fastmailTokenFile": "/missing"})}), "discard",
+                            {"id": "fastmail:M1"})
+        self.assertTrue(failed)
+        self.assertIn("Only SCCH drafts can be discarded", text)
 
 
 class ExternalContent(unittest.TestCase):
@@ -224,6 +284,34 @@ class Outlook(unittest.TestCase):
         saved = backend.draft({"replyTo": "scch:E1", "replyAll": True, "body": "Thanks"})
         self.assertEqual(saved["id"], "scch:D1")
         self.assertEqual(self.request_of(record[0]), {"op": "draft", "body": "Thanks", "replyAll": True, "replyTo": "E1"})
+
+    def test_a_replacement_passes_the_native_ids_and_the_attachments(self):
+        record = []
+        answer = {"result": {"id": "D2", "subject": "s", "to": "r", "cc": "", "attachments": "report.xlsx", "replaced": True}}
+        backend = mail.OutlookBackend({}, self.answer(answer, record))
+        saved = backend.draft({"to": "r", "subject": "s", "body": "b", "replaces": "scch:D1", "attachments": ["C:\\r\\report.xlsx"]})
+        self.assertEqual(self.request_of(record[0]), {"op": "draft", "to": "r", "subject": "s", "body": "b",
+                                                      "attachments": ["C:\\r\\report.xlsx"], "replaces": "D1"})
+        self.assertEqual(saved["attachments"], ["report.xlsx"], "a one-element array arrives as its element")
+        self.assertTrue(saved["replaced"])
+
+    def test_a_fastmail_id_cannot_be_replaced(self):
+        record = []
+        with self.assertRaises(mail.MailError):
+            mail.OutlookBackend({}, self.answer({"result": {}}, record)).draft({"to": "r", "subject": "s", "body": "b",
+                                                                               "replaces": "fastmail:M1"})
+        self.assertEqual(record, [])
+
+    def test_discard_passes_the_native_id(self):
+        record = []
+        mail.OutlookBackend({}, self.answer({"result": {"subject": "s"}}, record)).discard("D1")
+        self.assertEqual(self.request_of(record[0]), {"op": "discard", "id": "D1"})
+
+    def test_a_refused_discard_is_an_error(self):
+        backend = mail.OutlookBackend({}, self.answer({"error": "only drafts can be discarded"}, []))
+        text, failed = call(mail.Server({"scch": backend}), "discard", {"id": "scch:E1"})
+        self.assertTrue(failed)
+        self.assertIn("only drafts can be discarded", text)
 
     def test_the_script_cannot_send(self):
         script = (PLUGIN_ROOT / "mail" / "outlook.ps1").read_text(encoding="utf-8")
@@ -360,14 +448,19 @@ class MemoryStore:
 
 
 class FakeImap:
-    def __init__(self, append_status="OK"):
+    def __init__(self, append_status="OK", drafts=None, move_status="OK"):
         self.appended = None
         self.auth = None
         self.append_status = append_status
+        self.move_status = move_status
         self.logged_out = False
+        self.selected = None
+        # Message-ID to UID of the mail in the Drafts folder.
+        self.drafts = drafts or {}
+        self.steps = []
 
     def __getattr__(self, name):
-        # Any IMAP command beyond these four could change or send mail.
+        # Any IMAP command beyond these could change or send mail.
         raise AssertionError(f"the draft used the IMAP command {name}")
 
     def authenticate(self, mechanism, answer):
@@ -376,10 +469,25 @@ class FakeImap:
 
     def list(self):
         # IMAP names non-ASCII folders in modified UTF-7, which APPEND takes back unchanged.
-        return "OK", [b'(\\HasNoChildren) "/" Inbox', b'(\\HasNoChildren \\Drafts) "/" "Entw&APw-rfe"']
+        return "OK", [b'(\\HasNoChildren) "/" Inbox', b'(\\HasNoChildren \\Drafts) "/" "Entw&APw-rfe"',
+                      b'(\\HasNoChildren \\Trash) "/" "Gel&APY-schte Elemente"']
+
+    def select(self, folder):
+        self.selected = folder
+        return "OK", [b"3"]
+
+    def uid(self, command, *args):
+        if command == "SEARCH":
+            assert args[:2] == ("HEADER", "Message-ID")
+            found = self.drafts.get(args[2].strip('"<>')) if self.selected == '"Entw&APw-rfe"' else None
+            return "OK", [found or b""]
+        assert command == "MOVE", command
+        self.steps.append(("move", args[0], args[1]))
+        return self.move_status, [b"MOVE completed"]
 
     def append(self, folder, flags, when, raw):
         self.appended = (folder, flags, raw)
+        self.steps.append(("append", folder))
         return self.append_status, [b"APPEND completed"]
 
     def logout(self):
@@ -452,6 +560,49 @@ class Drafts(unittest.TestCase):
         context = connect.call_args.kwargs["ssl_context"]
         self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
         self.assertTrue(context.check_hostname)
+
+    def test_an_attachment_arrives_with_its_name_and_type(self):
+        imap = FakeImap()
+        with tempfile.TemporaryDirectory() as folder:
+            ticket = Path(folder) / "2026-11-26_Ticket.pdf"
+            ticket.write_bytes(b"%PDF-1.7 ticket")
+            saved = self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s", "body": "b", "attachments": [str(ticket)]})
+        parsed = email.message_from_bytes(imap.appended[2], policy=email.policy.default)
+        parts = list(parsed.iter_attachments())
+        self.assertEqual([(p.get_filename(), p.get_content_type(), p.get_content()) for p in parts],
+                         [("2026-11-26_Ticket.pdf", "application/pdf", b"%PDF-1.7 ticket")])
+        self.assertEqual(saved["attachments"], ["2026-11-26_Ticket.pdf"])
+
+    def test_a_replaced_draft_moves_to_deleted_items_after_the_append(self):
+        imap = FakeImap(drafts={"old@scch.at": b"7"})
+        saved = self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s"}, replaces="mid:old@scch.at")
+        self.assertEqual(imap.steps, [("append", '"Entw&APw-rfe"'), ("move", b"7", '"Gel&APY-schte Elemente"')])
+        self.assertTrue(saved["replaced"])
+
+    def test_a_failed_move_keeps_the_new_draft_and_says_so(self):
+        imap = FakeImap(drafts={"old@scch.at": b"7"}, move_status="NO")
+        saved = self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s"}, replaces="mid:old@scch.at")
+        self.assertIsNotNone(imap.appended)
+        self.assertIn("MOVE completed", saved["replaceError"])
+
+    def test_a_mail_outside_drafts_is_not_replaced_and_nothing_is_saved(self):
+        imap = FakeImap()
+        with self.assertRaises(mail.MailError) as caught:
+            self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s"}, replaces="mid:sent@scch.at")
+        self.assertIn("only drafts can be replaced", str(caught.exception))
+        self.assertEqual(imap.steps, [])
+        self.assertTrue(imap.logged_out)
+
+    def test_discard_moves_the_draft_to_deleted_items(self):
+        imap = FakeImap(drafts={"old@scch.at": b"7"})
+        self.imap_drafts(imap).discard("mid:old@scch.at")
+        self.assertEqual(imap.steps, [("move", b"7", '"Gel&APY-schte Elemente"')])
+
+    def test_an_id_that_could_break_the_search_is_refused(self):
+        imap = FakeImap()
+        with self.assertRaises(mail.MailError):
+            self.imap_drafts(imap).discard('mid:x" OR ALL "')
+        self.assertIsNone(imap.selected)
 
 
 class SignIn(unittest.TestCase):
@@ -534,7 +685,8 @@ class NeverSends(unittest.TestCase):
     def test_the_server_has_no_way_to_send(self):
         source = (PLUGIN_ROOT / "mail" / "server.py").read_text(encoding="utf-8")
         self.assertNotIn("smtplib", source)
-        self.assertEqual(set(re.findall(r"\bimap\.(\w+)\(", source)), {"authenticate", "list", "append", "logout"})
+        self.assertEqual(set(re.findall(r"\bimap\.(\w+)\(", source)), {"authenticate", "list", "append", "logout", "select", "uid"})
+        self.assertEqual(set(re.findall(r'\bimap\.uid\("(\w+)"', source)), {"SEARCH", "MOVE"})
 
 
 class Fastmail(unittest.TestCase):
