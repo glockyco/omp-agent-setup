@@ -33,6 +33,7 @@ import email.headerregistry
 import email.header
 import email.utils
 import fnmatch
+import mimetypes
 from html.parser import HTMLParser
 import json
 import os
@@ -52,6 +53,9 @@ JMAP_CORE = "urn:ietf:params:jmap:core"
 JMAP_MAIL = "urn:ietf:params:jmap:mail"
 BODY_LIMIT = 20000
 SCCH_IMAP_HOST = "outlook.office365.com"
+# The LIST attributes that name the Drafts and Deleted Items folders in any language (RFC 6154).
+DRAFTS_FLAG = "\\drafts"
+TRASH_FLAG = "\\trash"
 LOCAL_TIMEOUT = 60
 ROUTES = {
     "scch": "Outlook on the web still has SCCH mail: https://outlook.cloud.microsoft/mail/",
@@ -187,13 +191,25 @@ class OutlookBackend:
         return [self.mail(m) for m in self.listed(self.call({"op": "thread", "id": native}))]
 
     def draft(self, args: dict) -> dict:
-        request = {"op": "draft", **{k: args[k] for k in ("to", "cc", "subject", "body", "replyAll") if args.get(k)}}
+        request = {"op": "draft", **{k: args[k] for k in ("to", "cc", "subject", "body", "replyAll", "attachments") if args.get(k)}}
         if args.get("replyTo"):
-            backend, native = split_id(args["replyTo"])
-            if backend != self.name:
-                raise MailError("a reply draft needs the id of an SCCH mail")
-            request["replyTo"] = native
-        return self.mail(self.call(request))
+            request["replyTo"] = self.native(args["replyTo"], "a reply draft needs the id of an SCCH mail")
+        if args.get("replaces"):
+            request["replaces"] = self.native(args["replaces"], "only SCCH drafts can be replaced")
+        saved = self.mail(self.call(request))
+        # ConvertTo-Json writes a one-element array as its element.
+        names = saved.get("attachments")
+        saved["attachments"] = [names] if isinstance(names, str) else list(names or [])
+        return saved
+
+    def discard(self, native: str) -> dict:
+        return self.call({"op": "discard", "id": native})
+
+    def native(self, value: str, refusal: str) -> str:
+        backend, native = split_id(value)
+        if backend != self.name:
+            raise MailError(refusal)
+        return native
 
 
 # --- scch elsewhere: Thunderbird's local copy -----------------------------------------------
@@ -390,7 +406,15 @@ class ThunderbirdBackend:
             if backend != self.name:
                 raise MailError("a reply draft needs the id of an SCCH mail")
             original = self.find(native)[1]
-        return self.drafts.save(args, original)
+        replaces = None
+        if args.get("replaces"):
+            backend, replaces = split_id(args["replaces"])
+            if backend != self.name:
+                raise MailError("only SCCH drafts can be replaced")
+        return self.drafts.save(args, original, replaces)
+
+    def discard(self, native: str) -> dict:
+        return self.drafts.discard(native)
 
     def freshness(self) -> str:
         """Thunderbird updates its copy only while it runs, so agents need to know how old it is."""
@@ -596,11 +620,16 @@ def draft_message(args: dict, address: str, original=None) -> email.message.Emai
     draft["Date"] = email.utils.formatdate(localtime=True)
     draft["Message-ID"] = email.utils.make_msgid(domain=address.rpartition("@")[2] or None)
     draft.set_content(body)
+    for path in args.get("attachments") or []:
+        kind = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        maintype, _, subtype = kind.partition("/")
+        draft.add_attachment(Path(path).read_bytes(), maintype=maintype, subtype=subtype, filename=Path(path).name)
     return draft
 
 
 class ImapDrafts:
-    """Saves drafts in the SCCH mailbox's Drafts folder. It only lists folders and appends."""
+    """Saves, replaces and discards drafts in the SCCH mailbox's Drafts folder. Discarding moves a
+    draft to Deleted Items. It never touches another folder's mail."""
 
     def __init__(self, store=None, opener: Opener = open_url, connect: Callable[[], imaplib.IMAP4] | None = None):
         self.store = store or Keychain()
@@ -628,37 +657,84 @@ class ImapDrafts:
         return saved["address"], answer["access_token"]
 
     @staticmethod
-    def drafts_folder(listing: list) -> str:
+    def special_folder(listing: list, flag: str, fallback: str) -> str:
+        """The folder whose LIST attributes carry the flag, such as \\drafts or \\trash."""
         for line in listing:
             text = line.decode("utf-8", errors="replace") if isinstance(line, bytes) else str(line)
             match = re.match(r'\((?P<flags>[^)]*)\) (?:"[^"]*"|NIL) (?P<name>.+)$', text)
-            if match and "\\drafts" in match["flags"].lower():
+            if match and flag in match["flags"].lower():
                 return match["name"].strip('"')
-        return "Drafts"
+        return fallback
 
-    def save(self, args: dict, original=None) -> dict:
+    def session(self, work: Callable[[imaplib.IMAP4, list], dict]) -> dict:
+        """Signs in, runs the work with the folder listing and always logs out."""
         address, access = self.token()
-        message = draft_message(args, address, original)
         try:
             imap = self.connect()
             try:
                 imap.authenticate("XOAUTH2", lambda _: f"user={address}\x01auth=Bearer {access}\x01\x01".encode("utf-8"))
-                folder = self.drafts_folder(imap.list()[1] or [])
-                status, detail = imap.append(f'"{folder}"', "(\\Draft \\Seen)", imaplib.Time2Internaldate(time.time()),
-                                             message.as_bytes())
+                return work(imap, imap.list()[1] or [])
             finally:
                 try:
                     imap.logout()
                 except (imaplib.IMAP4.error, OSError):
                     pass
         except imaplib.IMAP4.error as exc:
-            raise MailError(f"the SCCH mailbox refused the draft: {str(exc).rstrip('.')}. Nothing was saved or sent.") from None
+            raise MailError(f"the SCCH mailbox refused the request: {str(exc).rstrip('.')}. Nothing was sent.") from None
         except OSError as exc:
             raise Unreachable(f"the SCCH mailbox cannot be reached over IMAP: {exc}") from None
+
+    @staticmethod
+    def find_draft(imap: imaplib.IMAP4, listing: list, native: str, action: str) -> bytes:
+        """The UID of the mail with this Message-ID in the Drafts folder, which keeps sent and received mail out of reach."""
+        wanted = native.removeprefix("mid:")
+        if not wanted or re.search(r'[\s"\\<>]', wanted):
+            raise MailError(f"only drafts can be {action}, and {native} is not the id of a draft. Nothing was {action}.")
+        status, _ = imap.select(f'"{ImapDrafts.special_folder(listing, DRAFTS_FLAG, "Drafts")}"')
         if status != "OK":
-            raise MailError(f"the SCCH mailbox refused the draft: {detail}. Nothing was saved or sent.")
-        return {"id": "scch:mid:" + message["Message-ID"].strip("<>"), "subject": message["Subject"],
-                "to": message["To"], "cc": message.get("Cc", "")}
+            raise MailError(f"the SCCH mailbox did not open its Drafts folder, so nothing was {action}")
+        status, found = imap.uid("SEARCH", "HEADER", "Message-ID", f'"<{wanted}>"')
+        uids = (found[0] or b"").split() if status == "OK" and found else []
+        if not uids:
+            raise MailError(f"only drafts can be {action}, and no draft in Drafts has the id {native}. Nothing was {action}.")
+        return uids[-1]
+
+    @staticmethod
+    def move_to_trash(imap: imaplib.IMAP4, listing: list, uid: bytes) -> str | None:
+        """Moves the selected folder's mail with this UID to Deleted Items and returns the reason when that fails."""
+        status, detail = imap.uid("MOVE", uid, f'"{ImapDrafts.special_folder(listing, TRASH_FLAG, "Deleted Items")}"')
+        return None if status == "OK" else str(detail)
+
+    def save(self, args: dict, original=None, replaces: str | None = None) -> dict:
+        message = draft_message(args, self.token()[0], original)
+
+        def work(imap, listing):
+            earlier = self.find_draft(imap, listing, replaces, "replaced") if replaces else None
+            status, detail = imap.append(f'"{self.special_folder(listing, DRAFTS_FLAG, "Drafts")}"', "(\\Draft \\Seen)",
+                                         imaplib.Time2Internaldate(time.time()), message.as_bytes())
+            if status != "OK":
+                raise MailError(f"the SCCH mailbox refused the draft: {detail}. Nothing was saved or sent.")
+            saved = {"id": "scch:mid:" + message["Message-ID"].strip("<>"), "subject": message["Subject"],
+                     "to": message["To"], "cc": message.get("Cc", ""),
+                     "attachments": [Path(p).name for p in args.get("attachments") or []]}
+            if earlier is not None:
+                failure = self.move_to_trash(imap, listing, earlier)
+                if failure is None:
+                    saved["replaced"] = True
+                else:
+                    saved["replaceError"] = failure
+            return saved
+
+        return self.session(work)
+
+    def discard(self, native: str) -> dict:
+        def work(imap, listing):
+            failure = self.move_to_trash(imap, listing, self.find_draft(imap, listing, native, "discarded"))
+            if failure:
+                raise MailError(f"the SCCH mailbox did not move the draft to Deleted Items: {failure}")
+            return {}
+
+        return self.session(work)
 
 
 # --- fastmail: JMAP -------------------------------------------------------------------------
@@ -809,6 +885,9 @@ class FastmailBackend:
     def draft(self, args: dict) -> dict:
         raise MailError("the fastmail backend can only read, because its token may not write. Drafts go to the SCCH mailbox only.")
 
+    def discard(self, native: str) -> dict:
+        raise MailError("the fastmail backend can only read, because its token may not write. Only SCCH drafts can be discarded.")
+
 
 # --- tools ----------------------------------------------------------------------------------
 
@@ -904,7 +983,8 @@ TOOLS = [
     {
         "name": "draft",
         "description": ("Save a new mail or a reply as a draft in the SCCH mailbox's Drafts folder for the person to "
-                        "review and send. Nothing is ever sent."),
+                        "review and send, and return its id. To revise a draft, pass its id as replaces: the new draft "
+                        "takes its place, and edits made to the earlier draft in Outlook are lost. Nothing is ever sent."),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -914,9 +994,18 @@ TOOLS = [
                 "to": {"type": "string", "description": "recipients, separated by semicolons; replaces a reply's"},
                 "cc": {"type": "string"},
                 "subject": {"type": "string", "description": "required for a new mail"},
+                "attachments": {"type": "array", "items": {"type": "string"}, "description": "paths of local files to attach"},
+                "replaces": {"type": "string",
+                             "description": "id of an earlier draft, which moves to Deleted Items once this one is saved"},
             },
             "required": ["body"],
         },
+    },
+    {
+        "name": "discard",
+        "description": ("Move a draft from the SCCH mailbox's Drafts folder to Deleted Items by its id. Any other mail is "
+                        "refused. Nothing is ever sent."),
+        "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
     },
 ]
 
@@ -993,12 +1082,34 @@ class Server:
             raise MailError("a new mail needs to and subject")
         if args.get("replyTo") and split_id(args["replyTo"])[0] == "fastmail":
             self.backend("fastmail").draft(args)
-        saved = self.backend("scch").draft(args)
-        return (f"Saved a draft in Drafts: {saved.get('subject', '')}\nto: {saved.get('to', '')}"
-                + (f"\ncc: {saved['cc']}" if saved.get("cc") else "") + "\nNothing was sent."), False
+        files = []
+        for given in args.get("attachments") or []:
+            path = Path(os.path.expanduser(given)).resolve()
+            if not path.is_file() or not os.access(path, os.R_OK):
+                raise MailError(f"no readable file at {given}, so nothing was saved")
+            files.append(str(path))
+        saved = self.backend("scch").draft({**args, "attachments": files})
+        lines = [f"Saved a draft in Drafts: {saved.get('subject', '')}", f"id: {saved['id']}", f"to: {saved.get('to', '')}"]
+        if saved.get("cc"):
+            lines.append(f"cc: {saved['cc']}")
+        if saved.get("attachments"):
+            lines.append("attachments: " + ", ".join(saved["attachments"]))
+        if saved.get("replaced"):
+            lines.append(f"Replaced {args['replaces']}, which is now in Deleted Items.")
+        elif saved.get("replaceError"):
+            lines.append(f"The earlier draft {args['replaces']} is still in Drafts, because moving it failed: "
+                         f"{saved['replaceError']}. Discard it with discard.")
+        lines.append("Nothing was sent.")
+        return "\n".join(lines), False
+
+    def discard(self, args: dict) -> tuple[str, bool]:
+        name, native = split_id(args.get("id", ""))
+        self.backend(name).discard(native)
+        return f"Moved the draft {args['id']} to Deleted Items. Nothing was sent.", False
 
     def call_tool(self, name: str, args: dict) -> dict:
-        handler = {"search": self.search, "read": self.read, "thread": self.thread, "draft": self.draft}.get(name)
+        handler = {"search": self.search, "read": self.read, "thread": self.thread, "draft": self.draft,
+                   "discard": self.discard}.get(name)
         if handler is None:
             return {"content": [{"type": "text", "text": f"unknown tool {name}"}], "isError": True}
         known = TOOL_ARGUMENTS[name]

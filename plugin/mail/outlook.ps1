@@ -1,6 +1,7 @@
 # Answers one mail request from classic Outlook through COM. The caller puts the request, a JSON
 # object encoded as base64 UTF-8, into $Request before this script runs, and reads one JSON object
-# from standard output. This script saves drafts but has no way to send mail.
+# from standard output. This script saves drafts and moves drafts to Deleted Items, but has no way
+# to send mail.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 # The console's code page would turn umlauts and symbols into bytes that break the JSON.
@@ -115,7 +116,19 @@ function Html($text) {
 	return [Net.WebUtility]::HtmlEncode([string]$text).Replace("`r`n", '<br>').Replace("`n", '<br>')
 }
 
+# Only an unsent mail in the default Drafts folder counts as a draft, so sent and received mail
+# stay out of reach of replacing and discarding.
+function Get-Draft($session, $id, $action) {
+	$item = $session.GetItemFromID($id)
+	$drafts = $session.GetDefaultFolder(16)
+	if ($item.Class -ne 43 -or $item.Sent -or -not $session.CompareEntryIDs($item.Parent.EntryID, $drafts.EntryID)) {
+		throw "only drafts can be $action, and this mail is not an unsent mail in Drafts. Nothing was $action."
+	}
+	return $item
+}
+
 function New-Draft($session, $r) {
+	$earlier = if ($r.replaces) { Get-Draft $session $r.replaces 'replaced' } else { $null }
 	if ($r.replyTo) {
 		$original = $session.GetItemFromID($r.replyTo)
 		$draft = if ($r.replyAll) { $original.ReplyAll() } else { $original.Reply() }
@@ -128,8 +141,25 @@ function New-Draft($session, $r) {
 	if ($r.to) { $draft.To = [string]$r.to }
 	if ($r.cc) { $draft.CC = [string]$r.cc }
 	if ($r.subject -and $r.replyTo) { $draft.Subject = [string]$r.subject }
+	foreach ($path in @($r.attachments | Where-Object { $_ })) { [void]$draft.Attachments.Add([string]$path) }
 	$draft.Save()
-	return [ordered]@{ id = $draft.EntryID; subject = $draft.Subject; to = $draft.To; cc = $draft.CC; folder = 'Drafts' }
+	$saved = [ordered]@{
+		id = $draft.EntryID; subject = $draft.Subject; to = $draft.To; cc = $draft.CC; folder = 'Drafts'
+		attachments = @(foreach ($a in $draft.Attachments) { $a.FileName })
+	}
+	# The new draft is saved first, so a failed move leaves two drafts and never none.
+	if ($null -ne $earlier) {
+		try { $earlier.Delete(); $saved.replaced = $true } catch { $saved.replaceError = $_.Exception.Message }
+	}
+	return $saved
+}
+
+function Remove-Draft($session, $id) {
+	$draft = Get-Draft $session $id 'discarded'
+	$subject = $draft.Subject
+	# Delete moves a mail outside Deleted Items to Deleted Items, where Outlook can restore it.
+	$draft.Delete()
+	return [ordered]@{ subject = $subject }
 }
 
 try {
@@ -140,6 +170,7 @@ try {
 		'read' { Get-Mail ($session.GetItemFromID($r.id)) }
 		'thread' { , (Get-Thread $session $r.id) }
 		'draft' { New-Draft $session $r }
+		'discard' { Remove-Draft $session $r.id }
 		default { throw "unknown operation: $($r.op)" }
 	}
 	Out-Answer @{ result = $result }
