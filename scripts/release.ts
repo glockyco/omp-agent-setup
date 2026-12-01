@@ -16,6 +16,7 @@ export const EXTENSIONS = [
 export const SKILLS = [
 	"commit-policy",
 	"compare-options",
+	"finances",
 	"notes",
 	"openspec",
 	"openspec-apply-change",
