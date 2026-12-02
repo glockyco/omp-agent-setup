@@ -71,6 +71,10 @@ TRANSFERRED_TASK_RULE = (
     "Before archiving an OpenSpec change whose remaining tasks moved to another change or repository, "
     "record the transfer and its destination in `tasks.md` and turn the transferred tasks into plain bullets."
 )
+WEBSITE_LOGOUT_RULE = (
+    "After logging out of a website, open it again and confirm that the login page appears, "
+    "because some sites ask for confirmation before ending the session."
+)
 LANGUAGE_SERVERS = ["marksman", "markdown-oxide", "Microsoft.CodeAnalysis.LanguageServer", "svelteserver"]
 
 # Variables that would select another profile, agent directory or provider.
@@ -608,6 +612,8 @@ def capability_findings(commands, prompt, errors):
         findings.append("durable work storage instruction not in the system prompt")
     if TRANSFERRED_TASK_RULE not in prompt:
         findings.append("transferred OpenSpec task instruction not in the system prompt")
+    if WEBSITE_LOGOUT_RULE not in prompt:
+        findings.append("website logout verification instruction not in the system prompt")
     findings.extend(f"extension error: {error}" for error in errors)
     return findings
 
@@ -911,6 +917,15 @@ class LostCapabilities(unittest.TestCase):
 
         findings = self.findings_after(remove_instruction)
         self.assertIn("transferred OpenSpec task instruction not in the system prompt", findings)
+        self.assertNotIn("always-applied rule personal-policy not in the system prompt", findings)
+
+    def test_missing_website_logout_instruction(self):
+        def remove_instruction(release):
+            policy = release / PAYLOAD / "rules" / "personal-policy.md"
+            policy.write_text(policy.read_text().replace(WEBSITE_LOGOUT_RULE, ""))
+
+        findings = self.findings_after(remove_instruction)
+        self.assertIn("website logout verification instruction not in the system prompt", findings)
         self.assertNotIn("always-applied rule personal-policy not in the system prompt", findings)
 
     def test_missing_plain_prose_rule(self):
