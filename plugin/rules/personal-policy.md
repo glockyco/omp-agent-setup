@@ -6,6 +6,7 @@ description: Personal deviations from the standard OMP engineering policy.
 # Personal policy
 
 - Verify an interface in its actual host. Use a browser for web interfaces. Use the application, editor, or game for other interfaces.
+- After logging out of a website, open it again and confirm that the login page appears, because some sites ask for confirmation before ending the session.
 - Commit each coherent, verified unit. Stage only task-owned changes and follow `skill://commit-policy`.
 - Do not push without an explicit request. Only the private notes vault backup follows the exception in `skill://notes`.
 - After a push, wait for its checks if it has any and fix or report a failure.

@@ -631,6 +631,21 @@ describe("delivery", () => {
 		);
 	});
 
+	test("the registered description directs Bitwarden edits to the web vault", () => {
+		const { description } = setup();
+		expect(description).toContain(
+			"in a JavaScript eval cell. `vault` only reads from Bitwarden: to save or change an entry, open vault.bitwarden.com in a Tern browser tab and ask the person to sign in there",
+		);
+		expect(description).toContain("the Bitwarden extension in their Chrome blocks the connection");
+		expect(description).toContain("find it with the page's own search and edit it there");
+		expect(description).toContain(
+			"filling secret fields from files so values never enter the conversation",
+		);
+		expect(description).toContain(
+			"Do not reload or navigate that tab because reloading locks the web vault.",
+		);
+	});
+
 	test("remembered deny refuses without fetching the entry, allow once asks again", async () => {
 		const { bw, call, deps } = await unlocked();
 		await call({ ...deliver, field: "username" }, scriptedContext(["Allow once"]).ctx);
