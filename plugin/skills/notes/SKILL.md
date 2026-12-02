@@ -24,7 +24,9 @@ Read `skill://notes` in the current session before using `edit` or `write` on th
 
 ## Back up the vault
 
-The private notes repository is the backup. Use the same procedure on either machine and over SSH. It is the only exception to task-owned staging and asking before a push.
+The private notes repository is the backup. It is the only exception to task-owned staging and asking before a push.
+
+On the Mac, run the fetch and push in a session that can read the login keychain, such as a [Tern session on the Mac](../tern/SKILL.md). If Git reports a credential failure, report it and stop. Do not reset the branch to work around it.
 
 1. Verify the work tree and the private notes `origin`. Inspect work tree and index changes. Include finished changes, even those from another task, but exclude files changed by another session or Obsidian in the last 15 minutes. If you cannot tell whether a file is still in use, leave it out. An mtime is not proof of who edited it. Include your own finished changes without waiting.
 2. Fetch `origin` and check the tracking branch. If upstream has new commits, rebase before staging. Use `git pull --rebase --autostash` only if every pending tracked change can safely be stashed and reapplied and the index contains no changes you need to preserve separately. If an active or uncertain file would be affected, or an existing conflict makes synchronization unsafe, leave the pending edits alone and report what blocked the backup. Do not reset or force-push. If upstream is already contained in the current branch, no rebase is needed.
