@@ -22,7 +22,7 @@ In Tern, the [Research surveys plugin](tern/research-surveys/README.md) shows ru
 
 ## Upgrade
 
-Refresh the catalog before upgrading, then check the installed version:
+Hosts set up with nix-config upgrade the plugin at login and hourly. To upgrade at once, refresh the catalog before upgrading, then check the installed version:
 
 ```sh
 omp plugin marketplace update glockyco

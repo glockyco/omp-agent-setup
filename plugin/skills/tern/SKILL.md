@@ -1,6 +1,6 @@
 ---
 name: tern
-description: Create, target, observe or close a Tern session, including a fresh OMP session for a host check.
+description: Create, target, observe or close a Tern session, including a fresh OMP session for a host check, or run a command on another host that needs its desktop session, such as `gh`, Git over HTTPS or a plugin upgrade on the Mac.
 ---
 
 # Tern
