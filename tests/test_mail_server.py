@@ -87,7 +87,7 @@ class Protocol(unittest.TestCase):
         self.scch = FakeBackend("scch", [summary("scch", "a", "2026-11-19T10:50:10", body="Sollte in HDB angepasst werden.")])
         self.server = mail.Server({"scch": self.scch, "fastmail": FakeBackend("fastmail")})
 
-    def test_handshake_lists_the_five_tools_and_the_thread_resource(self):
+    def test_handshake_lists_the_six_tools_and_the_thread_resource(self):
         replies = exchange(
             self.server,
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
@@ -96,7 +96,8 @@ class Protocol(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 3, "method": "resources/templates/list"},
         )
         self.assertEqual(replies[1]["result"]["protocolVersion"], "2025-11-25")
-        self.assertEqual([t["name"] for t in replies[2]["result"]["tools"]], ["search", "read", "thread", "draft", "discard"])
+        self.assertEqual([t["name"] for t in replies[2]["result"]["tools"]],
+                         ["search", "read", "thread", "save", "draft", "discard"])
         self.assertEqual(replies[3]["result"]["resourceTemplates"][0]["uriTemplate"], "mail://{backend}/thread/{id}")
         self.assertEqual(len(replies), 3)
 
@@ -156,11 +157,39 @@ class DraftTool(unittest.TestCase):
         self.assertEqual(self.scch.discarded, ["old"])
         self.assertIn("Deleted Items", text)
 
-    def test_fastmail_drafts_cannot_be_discarded(self):
-        text, failed = call(mail.Server({"fastmail": mail.FastmailBackend({"fastmailTokenFile": "/missing"})}), "discard",
-                            {"id": "fastmail:M1"})
+    def test_fastmail_drafts_without_the_draft_token_name_its_path(self):
+        backend = mail.FastmailBackend({"fastmailTokenFile": "/missing", "fastmailDraftTokenFile": "/missing-draft"})
+        text, failed = call(mail.Server({"fastmail": backend}), "discard", {"id": "fastmail:M1"})
         self.assertTrue(failed)
-        self.assertIn("Only SCCH drafts can be discarded", text)
+        self.assertIn("missing-draft", text)
+
+    def test_a_reply_and_a_forward_at_once_save_nothing(self):
+        text, failed = call(self.server, "draft", {"replyTo": "scch:a", "forward": "scch:b", "to": "r@x", "body": "b"})
+        self.assertTrue(failed)
+        self.assertEqual(self.scch.drafts, [])
+
+    def test_a_forward_without_recipients_saves_nothing(self):
+        text, failed = call(self.server, "draft", {"forward": "scch:a", "body": "b"})
+        self.assertTrue(failed)
+        self.assertIn("needs recipients", text)
+        self.assertEqual(self.scch.drafts, [])
+
+    def test_a_reply_goes_to_the_mailbox_of_its_original(self):
+        fastmail = FakeBackend("fastmail")
+        server = mail.Server({"scch": self.scch, "fastmail": fastmail})
+        text, failed = call(server, "draft", {"replyTo": "fastmail:M1", "body": "b"})
+        self.assertFalse(failed, text)
+        self.assertIn("Fastmail's Drafts", text)
+        self.assertEqual((len(fastmail.drafts), self.scch.drafts), (1, []))
+        text, failed = call(server, "draft", {"replyTo": "fastmail:M1", "mailbox": "scch", "body": "b"})
+        self.assertTrue(failed)
+        self.assertEqual(len(fastmail.drafts), 1)
+
+    def test_a_new_mail_names_its_mailbox(self):
+        fastmail = FakeBackend("fastmail")
+        call(mail.Server({"scch": self.scch, "fastmail": fastmail}), "draft",
+             {"mailbox": "fastmail", "to": "a@x.at", "subject": "s", "body": "b"})
+        self.assertEqual((len(fastmail.drafts), self.scch.drafts), (1, []))
 
 
 class ExternalContent(unittest.TestCase):
@@ -687,6 +716,9 @@ class NeverSends(unittest.TestCase):
         self.assertNotIn("smtplib", source)
         self.assertEqual(set(re.findall(r"\bimap\.(\w+)\(", source)), {"authenticate", "list", "append", "logout", "select", "uid"})
         self.assertEqual(set(re.findall(r'\bimap\.uid\("(\w+)"', source)), {"SEARCH", "MOVE"})
+        # JMAP sends mail only through submission objects, which the draft token may not create.
+        self.assertNotIn("EmailSubmission", source)
+        self.assertNotIn("jmap:submission", source)
 
 
 class Fastmail(unittest.TestCase):
@@ -727,7 +759,8 @@ class Fastmail(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", delete=False, suffix="-token") as token:
             token.write("fmu1-test")
         self.addCleanup(os.unlink, token.name)
-        return mail.FastmailBackend({"fastmailTokenFile": token.name, "serviceAddresses": list(service)},
+        return mail.FastmailBackend({"fastmailTokenFile": token.name, "serviceAddresses": list(service),
+                                     "fastmailDraftTokenFile": str(Path(token.name).with_suffix(".missing"))},
                                     self.opener(requests))
 
     def test_service_mail_is_left_out_by_default(self):
@@ -751,10 +784,307 @@ class Fastmail(unittest.TestCase):
                 "<p>the report is <b>ready</b> &amp; attached.</p></body></html>")
         self.assertEqual(mail.html_text(page), "Dear Johann,\n\nthe report is ready & attached.")
 
-    def test_drafts_are_refused(self):
+    def test_drafts_without_the_draft_token_save_nothing(self):
         with self.assertRaises(mail.MailError) as caught:
-            self.backend([]).draft({"body": "x"})
-        self.assertIn("can only read", str(caught.exception))
+            self.backend([]).draft({"to": "a@x.at", "subject": "s", "body": "x"})
+        self.assertIn("draft token", str(caught.exception))
+
+
+def mime_mail(html_cids=("logo",), parts=(), subject="Portrait", mid="<p1@x>", to="Johann <johann@scch.at>"):
+    """A mail whose HTML body shows the given content ids, with attachments given as
+    (name, content id, content type, bytes)."""
+    message = email.message.EmailMessage()
+    message["Message-ID"], message["From"], message["To"] = mid, "Hubert <hubert@scch.at>", to
+    message["Date"], message["Subject"] = "Mon, 01 Dec 2026 14:47:25 +0100", subject
+    message.set_content("Servus Johann, the portrait text is attached.")
+    message.add_alternative("<p>Servus Johann</p>" + "".join(f'<img src="cid:{c}">' for c in html_cids), subtype="html")
+    for name, cid, kind, data in parts:
+        maintype, _, subtype = kind.partition("/")
+        message.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)
+        if cid:
+            message.get_payload()[-1]["Content-ID"] = f"<{cid}>"
+    return message
+
+
+PORTRAIT_PARTS = [("image001.png", "logo", "image/png", b"PNGlogo"),
+                  ("SCCH_Portrait.docx", "", "application/octet-stream", b"DOCX"),
+                  ("screenshot.png", "shot", "image/png", b"PNGshot")]
+
+
+class InlineMarks(unittest.TestCase):
+    def test_images_the_html_shows_are_marked_and_documents_are_not(self):
+        message = mime_mail(html_cids=("logo", "shot"), parts=PORTRAIT_PARTS)
+        _, attachments = mail.message_text(message)
+        self.assertEqual([(a["name"], a["inline"]) for a in attachments],
+                         [("image001.png", True), ("SCCH_Portrait.docx", False), ("screenshot.png", True)])
+
+    def test_an_image_with_a_content_id_the_html_never_shows_is_not_inline(self):
+        _, attachments = mail.message_text(mime_mail(html_cids=(), parts=PORTRAIT_PARTS[:1]))
+        self.assertFalse(attachments[0]["inline"])
+
+    def test_read_lists_every_attachment_with_its_mark(self):
+        found = summary("scch", "a", "2026-12-01T14:47:25", body="x")
+        found["attachments"] = [{"name": "image001.png", "inline": True, "ref": 1}, {"name": "a.pdf", "inline": False, "ref": 2}]
+        text, _ = call(mail.Server({"scch": FakeBackend("scch", [found])}), "read", {"id": "scch:a"})
+        self.assertIn("attachments: image001.png (inline), a.pdf", text)
+
+    def test_outlook_lists_a_single_attachment_as_a_list(self):
+        raw = {"id": "E1", "attachments": {"name": "a.pdf", "inline": False, "ref": 1}}
+        self.assertEqual(mail.OutlookBackend.mail(raw)["attachments"], [{"name": "a.pdf", "inline": False, "ref": 1}])
+        self.assertEqual(mail.OutlookBackend.mail({"id": "E1", "attachments": None})["attachments"], [])
+
+
+class SaveTool(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
+        (self.root / "profiles.ini").write_text("[Profile0]\nName=default\nIsRelative=1\nPath=p\nDefault=1\n")
+        inbox = self.root / "p" / "ImapMail" / mail.SCCH_IMAP_HOST / "INBOX"
+        inbox.parent.mkdir(parents=True)
+        box = mailbox.mbox(inbox)
+        parts = [*PORTRAIT_PARTS, ("../../.bashrc", "", "text/plain", b"echo hi"), ("report.pdf", "", "application/pdf", b"%PDF")]
+        box.add(mime_mail(html_cids=("logo", "shot"), parts=parts))
+        box.add(mime_mail(mid="<p2@x>", parts=[("big.zip", "", "application/zip", b"")]))
+        box.flush()
+        box.close()
+        self.folder = self.root / "out"
+        self.folder.mkdir()
+        self.server = mail.Server({"scch": mail.ThunderbirdBackend({}, root=self.root)})
+
+    def test_without_names_every_attachment_but_inline_ones_lands_in_the_folder(self):
+        (self.folder / "report.pdf").write_bytes(b"mine")
+        text, failed = call(self.server, "save", {"id": "scch:mid:p1@x", "folder": str(self.folder)})
+        self.assertFalse(failed, text)
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), [".bashrc", "SCCH_Portrait.docx", "report (2).pdf", "report.pdf"])
+        self.assertEqual((self.folder / "report.pdf").read_bytes(), b"mine", "an existing file stays as it was")
+        self.assertEqual((self.folder / "report (2).pdf").read_bytes(), b"%PDF")
+        self.assertEqual(list(self.root.glob(".bashrc")), [], "nothing lands outside the folder")
+        self.assertIn(str(self.folder / "report (2).pdf"), text)
+
+    def test_a_named_inline_image_is_saved(self):
+        text, failed = call(self.server, "save", {"id": "scch:mid:p1@x", "folder": str(self.folder), "names": ["screenshot.png"]})
+        self.assertFalse(failed, text)
+        self.assertEqual((self.folder / "screenshot.png").read_bytes(), b"PNGshot")
+
+    def test_an_unknown_name_or_folder_saves_nothing(self):
+        text, failed = call(self.server, "save", {"id": "scch:mid:p1@x", "folder": str(self.folder), "names": ["cv.pdf", "report.pdf"]})
+        self.assertTrue(failed)
+        self.assertIn("SCCH_Portrait.docx", text)
+        text, failed = call(self.server, "save", {"id": "scch:mid:p1@x", "folder": str(self.folder / "missing")})
+        self.assertTrue(failed)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_content_thunderbird_has_not_downloaded_is_named(self):
+        text, failed = call(self.server, "save", {"id": "scch:mid:p2@x", "folder": str(self.folder)})
+        self.assertIn("big.zip: Thunderbird hasn't downloaded its content", text)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_a_forward_carries_the_documents_and_not_the_logos(self):
+        original = mime_mail(html_cids=("logo", "shot"), parts=PORTRAIT_PARTS)
+        draft = mail.draft_message({"forward": "scch:mid:p1@x", "to": "anna@scch.at", "body": "FYI"}, "j@scch.at", original)
+        parsed = email.message_from_bytes(draft.as_bytes(), policy=email.policy.default)
+        self.assertEqual(parsed["Subject"], "Fwd: Portrait")
+        self.assertEqual([p.get_filename() for p in parsed.iter_attachments()], ["SCCH_Portrait.docx"])
+        self.assertIsNone(parsed["In-Reply-To"], "a forward starts a new conversation")
+        text = parsed.get_body(("plain",)).get_content()
+        self.assertTrue(text.startswith("FYI"))
+        self.assertIn("the portrait text is attached", text)
+        self.assertEqual(mail.forward_subject("WG: Portrait"), "WG: Portrait")
+
+    def test_a_forward_missing_downloaded_content_saves_nothing(self):
+        with self.assertRaises(mail.MailError):
+            mail.draft_message({"forward": "x", "to": "a@x.at"}, "j@scch.at",
+                               mime_mail(parts=[("big.zip", "", "application/zip", b"")]))
+
+
+class SearchFilters(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
+        (self.root / "profiles.ini").write_text("[Profile0]\nName=default\nIsRelative=1\nPath=p\nDefault=1\n")
+        account = self.root / "p" / "ImapMail" / mail.SCCH_IMAP_HOST
+        for folder, mid, parts in (("INBOX.sbd/Projects.sbd/ANITA", "<a@x>", [PORTRAIT_PARTS[1]]),
+                                   ("INBOX", "<b@x>", [PORTRAIT_PARTS[0]]),
+                                   ("INBOX", "<c@x>", [PORTRAIT_PARTS[1]])):
+            path = account / folder
+            path.parent.mkdir(parents=True, exist_ok=True)
+            box = mailbox.mbox(path)
+            box.add(mime_mail(mid=mid, parts=parts))
+            box.flush()
+            box.close()
+        self.backend = mail.ThunderbirdBackend({}, root=self.root)
+
+    def test_the_folder_text_limits_matches_with_either_separator(self):
+        for folder in ("Projects\\ANITA", "projects/anita"):
+            self.assertEqual([m["id"] for m in self.backend.search({"folder": folder})], ["scch:mid:a@x"])
+
+    def test_mail_whose_only_attachments_are_inline_is_left_out(self):
+        self.assertEqual(sorted(m["id"] for m in self.backend.search({"attachments": True})), ["scch:mid:a@x", "scch:mid:c@x"])
+
+    def test_outlook_receives_the_filters_the_forward_and_the_save(self):
+        record = []
+        runner = Outlook.answer(None, {"result": {"id": "D1", "subject": "s", "to": "r", "cc": ""}}, record)
+        backend = mail.OutlookBackend({}, runner)
+        backend.search({"folder": "Projects\\ANITA", "attachments": True})
+        backend.draft({"forward": "scch:E1", "to": "anna@scch.at", "body": "FYI"})
+        backend.save("E1", [({"name": "a.pdf", "ref": 2}, "C:\\out\\a.pdf")])
+        requests = [Outlook.request_of(None, command) for command in record]
+        self.assertEqual(requests[0], {"op": "search", "folder": "Projects\\ANITA", "attachments": True})
+        self.assertEqual(requests[1], {"op": "draft", "to": "anna@scch.at", "body": "FYI", "forward": "E1"})
+        self.assertEqual(requests[2], {"op": "save", "id": "E1", "items": [{"ref": 2, "path": "C:\\out\\a.pdf"}]})
+
+
+class FakeJmap:
+    """Fastmail's JMAP API for one account: mailboxes with roles, mail, blobs, and Email/set."""
+
+    def __init__(self, emails):
+        self.emails = {e["id"]: e for e in emails}
+        self.calls, self.uploads, self.downloads = [], [], []
+        self.tokens, self.methods = [], []
+
+    def __call__(self, request):
+        self.tokens.append(request.get_header("Authorization"))
+        url = request.full_url
+        if url == mail.SESSION_URL:
+            return json.dumps({"apiUrl": "https://api.example/jmap", "uploadUrl": "https://api.example/upload/{accountId}/",
+                               "downloadUrl": "https://api.example/download/{accountId}/{blobId}/{name}?type={type}",
+                               "primaryAccounts": {mail.JMAP_MAIL: "acc"}}).encode()
+        if url.startswith("https://api.example/upload/"):
+            self.uploads.append((url, request.data))
+            return json.dumps({"blobId": "B-up", "type": request.get_header("Content-type")}).encode()
+        if url.startswith("https://api.example/download/"):
+            self.downloads.append(url)
+            return b"blob:" + url.split("/")[5].encode()
+        body = json.loads(request.data)
+        responses = []
+        for name, args, tag in body["methodCalls"]:
+            self.calls.append((name, args))
+            self.methods.append((request.get_header("Authorization"), name))
+            if name == "Mailbox/get":
+                result = {"list": [{"id": "inbox", "name": "Inbox", "role": "inbox"}, {"id": "dr", "name": "Drafts", "role": "drafts"},
+                                   {"id": "tr", "name": "Trash", "role": "trash"}, {"id": "aau", "name": "AAU", "parentId": None}]}
+            elif name == "Email/get":
+                result = {"list": [self.emails[i] for i in args.get("ids") or self.emails if i in self.emails]}
+            elif name == "Email/query":
+                result = {"ids": list(self.emails)}
+            elif name == "Email/set" and "create" in args:
+                result = {"created": {"draft": {"id": "NEW"}}}
+            elif name == "Email/set":
+                result = {"updated": {i: None for i in args["update"]}}
+            else:
+                raise AssertionError(name)
+            responses.append([name, result, tag])
+        return json.dumps({"methodResponses": responses}).encode()
+
+    def set_calls(self):
+        return [args for name, args in self.calls if name == "Email/set"]
+
+
+class FastmailDrafts(unittest.TestCase):
+    ORIGINAL = {"id": "M1", "threadId": "T1", "mailboxIds": {"inbox": True}, "receivedAt": "2026-11-20T08:00:00Z",
+                "messageId": ["m1@shop"], "references": ["m0@shop"], "subject": "Your order",
+                "from": [{"name": "Shop", "email": "orders@shop.example"}],
+                "to": [{"name": "Johann", "email": "shop.deal123@fastmail.com"}], "cc": None,
+                "textBody": [{"partId": "1", "type": "text/plain"}], "htmlBody": [{"partId": "2", "type": "text/html"}],
+                "bodyValues": {"1": {"value": "Your invoice is attached."}, "2": {"value": '<img src="cid:logo@shop">'}},
+                "attachments": [{"blobId": "B-logo", "name": "logo.png", "type": "image/png", "cid": "<logo@shop>"},
+                                {"blobId": "B-inv", "name": "invoice.pdf", "type": "application/pdf", "cid": None}]}
+    DRAFT = {"id": "D0", "mailboxIds": {"dr": True}, "keywords": {"$draft": True}}
+    SENT = {"id": "S0", "mailboxIds": {"sent": True}, "keywords": {"$seen": True}}
+
+    def backend(self, draft_token=True):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
+        (folder / "read").write_text("fmu1-read")
+        if draft_token:
+            (folder / "draft").write_text("fmu1-draft")
+        self.jmap = FakeJmap([self.ORIGINAL, self.DRAFT, self.SENT])
+        return mail.FastmailBackend({"fastmailTokenFile": str(folder / "read"), "fastmailDraftTokenFile": str(folder / "draft"),
+                                     "fastmailAddresses": ["johann@glockyco.com"], "serviceAddresses": ["*.*[0-9]@fastmail.com"]},
+                                    self.jmap)
+
+    def created(self):
+        return self.jmap.set_calls()[0]["create"]["draft"]
+
+    def test_a_reply_comes_from_the_address_the_original_reached_and_joins_its_thread(self):
+        saved = self.backend().draft({"replyTo": "fastmail:M1", "body": "Thanks!"})
+        draft = self.created()
+        self.assertEqual(saved["id"], "fastmail:NEW")
+        self.assertEqual(draft["from"], [{"name": "Johann", "email": "shop.deal123@fastmail.com"}])
+        self.assertEqual(draft["to"], [{"name": "Shop", "email": "orders@shop.example"}])
+        self.assertEqual((draft["inReplyTo"], draft["references"]), (["m1@shop"], ["m0@shop", "m1@shop"]))
+        self.assertEqual((draft["mailboxIds"], draft["keywords"]), ({"dr": True}, {"$draft": True, "$seen": True}))
+        self.assertEqual(draft["subject"], "Re: Your order")
+        self.assertIn("> Your invoice is attached.", draft["bodyValues"]["body"]["value"])
+
+    def test_writes_use_the_draft_token_and_reads_the_read_token(self):
+        self.backend().draft({"replyTo": "fastmail:M1", "body": "Thanks!"})
+        tokens = {name: {token for token, called in self.jmap.methods if called == name} for _, name in self.jmap.methods}
+        self.assertEqual(tokens["Email/set"], {"Bearer fmu1-draft"})
+        self.assertEqual(tokens["Email/get"], {"Bearer fmu1-read"})
+
+    def test_a_forward_reuses_the_original_blobs_without_inline_images(self):
+        self.backend().draft({"forward": "fastmail:M1", "to": "anna@example.org", "body": "FYI"})
+        draft = self.created()
+        self.assertEqual([a["blobId"] for a in draft["attachments"]], ["B-inv"])
+        self.assertEqual(draft["subject"], "Fwd: Your order")
+        self.assertNotIn("inReplyTo", draft)
+        self.assertEqual(self.jmap.downloads + self.jmap.uploads, [], "nothing is downloaded or uploaded again")
+
+    def test_a_new_mail_comes_from_the_first_configured_address_with_uploaded_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ticket = Path(folder) / "ticket.pdf"
+            ticket.write_bytes(b"%PDF")
+            saved = self.backend().draft({"to": "Anna <anna@example.org>", "subject": "Ticket", "body": "b",
+                                          "attachments": [str(ticket)]})
+        draft = self.created()
+        self.assertEqual(draft["from"], [{"email": "johann@glockyco.com"}])
+        self.assertEqual(draft["attachments"][0]["blobId"], "B-up")
+        self.assertEqual(saved["attachments"], ["ticket.pdf"])
+        self.assertEqual(self.jmap.uploads[0][1], b"%PDF")
+
+    def test_a_replaced_draft_moves_to_trash_after_the_new_one_is_saved(self):
+        saved = self.backend().draft({"to": "a@x.at", "subject": "s", "body": "b", "replaces": "fastmail:D0"})
+        sets = self.jmap.set_calls()
+        self.assertIn("create", sets[0])
+        self.assertEqual(sets[1]["update"], {"D0": {"mailboxIds": {"tr": True}}})
+        self.assertTrue(saved["replaced"])
+
+    def test_mail_outside_drafts_is_neither_replaced_nor_discarded(self):
+        backend = self.backend()
+        with self.assertRaises(mail.MailError):
+            backend.draft({"to": "a@x.at", "subject": "s", "body": "b", "replaces": "fastmail:S0"})
+        with self.assertRaises(mail.MailError):
+            backend.discard("M1")
+        self.assertEqual(self.jmap.set_calls(), [])
+
+    def test_discard_moves_the_draft_to_trash(self):
+        text, failed = call(mail.Server({"fastmail": self.backend()}), "discard", {"id": "fastmail:D0"})
+        self.assertFalse(failed, text)
+        self.assertIn("Trash", text)
+        self.assertEqual(self.jmap.set_calls(), [{"accountId": "acc", "update": {"D0": {"mailboxIds": {"tr": True}}}}])
+
+    def test_without_the_draft_token_nothing_is_read_or_written(self):
+        with self.assertRaises(mail.MailError):
+            self.backend(draft_token=False).draft({"replyTo": "fastmail:M1", "body": "b"})
+        self.assertEqual(self.jmap.calls, [])
+
+    def test_save_downloads_the_blob_and_search_filters_by_folder_and_documents(self):
+        backend = self.backend()
+        with tempfile.TemporaryDirectory() as folder:
+            text, failed = call(mail.Server({"fastmail": backend}), "save", {"id": "fastmail:M1", "folder": folder})
+            self.assertFalse(failed, text)
+            self.assertEqual((Path(folder) / "invoice.pdf").read_bytes(), b"blob:B-inv")
+        backend.search({"folder": "aau", "attachments": True})
+        query = [args for name, args in self.jmap.calls if name == "Email/query"][0]
+        self.assertEqual(query["filter"], {"operator": "AND", "conditions": [{"hasAttachment": True},
+                                                                              {"operator": "OR", "conditions": [{"inMailbox": "aau"}]}]})
+
+    def test_mail_with_only_inline_images_is_left_out_of_an_attachment_search(self):
+        backend = self.backend()
+        logo_only = {**self.ORIGINAL, "id": "M2", "attachments": self.ORIGINAL["attachments"][:1]}
+        self.jmap.emails = {"M1": self.ORIGINAL, "M2": logo_only}
+        self.assertEqual([m["id"] for m in backend.search({"attachments": True, "includeService": True})], ["fastmail:M1"])
 
 
 if __name__ == "__main__":
