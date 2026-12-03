@@ -63,12 +63,12 @@ The server SHALL offer a tool `save` that takes a mail's id, a local folder and 
 
 ### Requirement: Forward drafts
 
-`draft` SHALL take the id of an SCCH mail to forward. The draft SHALL carry the original's attachments, its subject with a forward prefix and its text below the agent's body, and SHALL go to the recipients the agent names. Forwarding a mail from another backend SHALL be refused, saving nothing. Nothing SHALL be sent.
+`draft` SHALL take the id of a mail to forward. The draft SHALL be saved in the Drafts folder of the original's mailbox, SCCH or Fastmail, carry the original's attachments, its subject with a forward prefix and its text below the agent's body, and go to the recipients the agent names. Nothing SHALL be sent.
 
 #### Scenario: Forward a document
 
 - **WHEN** an agent drafts a forward of an SCCH mail with a Word file to a colleague
-- **THEN** Drafts holds a mail to the colleague with the Word file, the original's subject with a forward prefix and the original text
+- **THEN** the SCCH mailbox's Drafts holds a mail to the colleague with the Word file, the original's subject with a forward prefix and the original text
 - **AND** nothing is sent
 
 #### Scenario: Forward on the Mac
@@ -76,15 +76,109 @@ The server SHALL offer a tool `save` that takes a mail's id, a local folder and 
 - **WHEN** an agent on the Mac drafts a forward of a mail in Thunderbird's copy of the SCCH mailbox
 - **THEN** the draft in Drafts carries the original's attachments
 
+#### Scenario: Forward a private mail
+
+- **WHEN** an agent drafts a forward of a Fastmail mail with a PDF
+- **THEN** Fastmail's Drafts holds the forward with the PDF
+- **AND** nothing is sent
+
 #### Scenario: Forward without recipients
 
 - **WHEN** an agent drafts a forward without naming recipients
 - **THEN** the result says that a forward needs recipients and nothing is saved
 
-#### Scenario: Forward a private mail
+## MODIFIED Requirements
 
-- **WHEN** an agent drafts a forward of a Fastmail mail
-- **THEN** the result says that only SCCH mail can be forwarded and nothing is saved
+### Requirement: Drafts, never sending
+
+`draft` SHALL save a new mail, a reply or a forward as a draft and return its id, subject and recipients. Replies and forwards SHALL go to the original's mailbox, and a new mail to the SCCH mailbox unless the agent names Fastmail. SCCH drafts SHALL go to the SCCH Drafts folder on the Mac and on Korolev. A reply SHALL carry the original's recipients, subject and conversation. No tool SHALL send mail.
+
+#### Scenario: Draft a reply
+
+- **WHEN** an agent drafts a reply to a mail in the SCCH mailbox
+- **THEN** the draft appears in Outlook's Drafts with the original recipients and subject
+- **AND** the result names the draft's id
+- **AND** nothing is sent
+
+#### Scenario: Draft on the Mac
+
+- **WHEN** an agent on the Mac drafts a reply to an SCCH mail after the one-time sign-in
+- **THEN** the draft appears in the SCCH mailbox's Drafts folder in Outlook on the web, in the original's conversation
+- **AND** nothing is sent
+
+#### Scenario: Draft on the Mac without a valid sign-in
+
+- **WHEN** an agent on the Mac drafts while no sign-in is stored or the stored one has expired
+- **THEN** the result says that nothing was saved and names the command that signs in again
+- **AND** searching and reading SCCH mail still work
+
+#### Scenario: Reply to a private mail
+
+- **WHEN** an agent drafts a reply to a Fastmail mail that was delivered to one of the person's Fastmail addresses
+- **THEN** Fastmail's Drafts holds the reply from that address, in the original's thread
+- **AND** nothing is sent
+
+#### Scenario: A new private mail
+
+- **WHEN** an agent drafts a new mail and names Fastmail as its mailbox
+- **THEN** Fastmail's Drafts holds the mail from the configured default address
+
+#### Scenario: No Fastmail draft token
+
+- **WHEN** an agent drafts a reply to a Fastmail mail on a host without the Fastmail draft token
+- **THEN** the result names the token's path and says that nothing was saved
+
+### Requirement: Replace a draft
+
+`draft` SHALL take the id of an earlier draft to replace. It SHALL save the new draft first and then move the earlier one to the deleted mail folder of its mailbox, Deleted Items for SCCH and Trash for Fastmail, so that Drafts holds one copy. When the id names no unsent mail in the Drafts folder of the new draft's mailbox, `draft` SHALL save nothing and say why.
+
+#### Scenario: Revise a draft
+
+- **WHEN** an agent drafts a mail with the id of the draft it saved before
+- **THEN** Drafts holds the new draft and not the earlier one
+- **AND** the earlier draft is in Deleted Items
+
+#### Scenario: Replace a received mail
+
+- **WHEN** an agent gives the id of a mail in the Inbox as the draft to replace
+- **THEN** the result says that only drafts can be replaced
+- **AND** nothing is saved, moved or sent
+
+#### Scenario: Revise a private draft
+
+- **WHEN** an agent drafts a Fastmail reply with the id of the Fastmail draft it saved before
+- **THEN** Fastmail's Drafts holds the new draft and the earlier one is in Trash
+
+### Requirement: Discard a draft
+
+`discard` SHALL move an unsent mail in the Drafts folder of the SCCH mailbox or of Fastmail to that mailbox's deleted mail folder by its id and say which draft it moved. It SHALL refuse every other mail and say why.
+
+#### Scenario: Discard a stale draft
+
+- **WHEN** an agent discards a draft by the id that `draft` or `search` returned
+- **THEN** the draft is no longer in Drafts and is in Deleted Items
+
+#### Scenario: Discard a sent mail
+
+- **WHEN** an agent gives the id of a mail in Sent Items to `discard`
+- **THEN** the result says that only drafts can be discarded
+- **AND** the mail stays where it is
+
+#### Scenario: Discard a private draft
+
+- **WHEN** an agent discards a Fastmail draft by its id
+- **THEN** the draft is in Fastmail's Trash
+
+## ADDED Requirements
+
+### Requirement: Fastmail draft token
+
+Fastmail drafts SHALL be written with a token of their own that may write mail but has no permission to send it, separate from the read-only token. Without that token, a Fastmail draft SHALL be refused, naming the token's path, and nothing saved.
+
+#### Scenario: The token can't send
+
+- **WHEN** the server holds the Fastmail draft token
+- **THEN** the token's permissions include writing mail and exclude sending it
 
 ### Requirement: Search by folder and attachments
 
