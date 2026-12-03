@@ -11,7 +11,7 @@ Use the same survey directory to extend an overview when the question turns into
 
 ## Prepare and run
 
-Keep the survey with the vault item it serves, in its repository's research folder or its folder in synced documents. Do not use a temporary directory. Look for earlier surveys in that folder before starting. They contain `plan.json`. Read that file, `kept.md` and `coverage.md` to decide whether to continue an earlier survey of the same question.
+Keep the survey with the vault item it serves: in its repository's research folder, or in a dated subfolder of the item's folder in synced documents, never at the top level of synced documents. When no item clearly matches, ask which item the survey serves before starting, because its folder follows from the item. Do not use a temporary directory. Look for earlier surveys in that folder before starting. They contain `plan.json`. Read that file, `kept.md` and `coverage.md` to decide whether to continue an earlier survey of the same question.
 
 Get the OpenAlex key file and, for an exhaustive search, the Semantic Scholar key file if available. Follow the [index key instructions](../SKILL.md#index-keys) and pass file paths, not the keys. Without a Semantic Scholar key, the survey reports that full-text snippet search did not run.
 
