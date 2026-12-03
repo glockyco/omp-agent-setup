@@ -1,7 +1,7 @@
 # mail-access Specification
 
 ## Purpose
-Let agents search and read SCCH and private mail and draft SCCH replies through one local MCP server, without ever sending mail.
+Let agents search and read SCCH and private mail, save its attachments and draft mail in either mailbox through one local MCP server, without ever sending mail.
 
 ## Requirements
 

@@ -89,6 +89,15 @@ The server SHALL offer a tool `save` that takes a mail's id, a local folder and 
 
 ## MODIFIED Requirements
 
+### Requirement: Discoverable mail server
+
+The plugin SHALL declare a local MCP server `mail` that OMP discovers from the installed plugin in any working directory. It SHALL offer the tools `search`, `read`, `thread`, `save`, `draft` and `discard`, and SHALL offer each thread as a resource.
+
+#### Scenario: Start a session
+
+- **WHEN** OMP starts with the manager-installed personal plugin in any working directory
+- **THEN** the `mail` server's six tools are listed in the session
+
 ### Requirement: Drafts, never sending
 
 `draft` SHALL save a new mail, a reply or a forward as a draft and return its id, subject and recipients. Replies and forwards SHALL go to the original's mailbox, and a new mail to the SCCH mailbox unless the agent names Fastmail. SCCH drafts SHALL go to the SCCH Drafts folder on the Mac and on Korolev. A reply SHALL carry the original's recipients, subject and conversation. No tool SHALL send mail.

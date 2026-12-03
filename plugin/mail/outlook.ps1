@@ -40,14 +40,42 @@ function Get-FolderPath($item) {
 	try { return $item.Parent.FolderPath } catch { return '' }
 }
 
+# An attachment is inline when the HTML body shows it through its content id, such as a signature logo.
+function Get-Attachments($item) {
+	if ($item.Attachments.Count -eq 0) { return @() }
+	$html = ''
+	try { $html = [string]$item.HTMLBody } catch {}
+	return @(foreach ($a in $item.Attachments) {
+		$cid = ''
+		try { $cid = [string]$a.PropertyAccessor.GetProperty('http://schemas.microsoft.com/mapi/proptag/0x3712001F') } catch {}
+		$cid = $cid.Trim('<', '>')
+		[ordered]@{
+			name = $a.FileName
+			inline = [bool]($cid -and $html.IndexOf('cid:' + $cid, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+			ref = $a.Index
+		}
+	})
+}
+
+function Test-Document($item) {
+	foreach ($a in Get-Attachments $item) { if (-not $a.inline) { return $true } }
+	return $false
+}
+
 function Get-Mail($item) {
 	$summary = Get-Summary $item (Get-FolderPath $item)
 	$body = [string]$item.Body
 	$summary.truncated = $body.Length -gt $BodyLimit
 	if ($summary.truncated) { $body = $body.Substring(0, $BodyLimit) }
 	$summary.body = $body
-	$summary.attachments = @(foreach ($a in $item.Attachments) { $a.FileName })
+	$summary.attachments = Get-Attachments $item
 	return $summary
+}
+
+function Save-Attachments($session, $r) {
+	$item = $session.GetItemFromID($r.id)
+	foreach ($entry in @($r.items)) { $item.Attachments.Item([int]$entry.ref).SaveAsFile([string]$entry.path) }
+	return [ordered]@{ saved = @($r.items).Count }
 }
 
 function Get-MailFolders($folder) {
@@ -73,6 +101,8 @@ function Find-Mail($session, $r) {
 		$t = Quote $r.to
 		$clauses += "(""urn:schemas:httpmail:displayto"" LIKE '%$t%' OR ""urn:schemas:httpmail:displaycc"" LIKE '%$t%')"
 	}
+	if ($r.attachments) { $clauses += '"urn:schemas:httpmail:hasattachment" = 1' }
+	$want = ([string]$r.folder).Replace('/', '\').Trim('\')
 	$dates = @()
 	# Outlook compares dates in its own short date and time format.
 	if ($r.since) { $dates += "[ReceivedTime] >= '" + ([datetime]$r.since).ToString('g') + "'" }
@@ -80,6 +110,7 @@ function Find-Mail($session, $r) {
 	$limit = if ($r.limit) { [int]$r.limit } else { 20 }
 	$found = New-Object System.Collections.Generic.List[object]
 	foreach ($folder in Get-MailFolders $session.DefaultStore.GetRootFolder()) {
+		if ($want -and $folder.FolderPath.IndexOf($want, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
 		$items = $folder.Items
 		if ($clauses.Count -gt 0) { $items = $items.Restrict('@SQL=' + ($clauses -join ' AND ')) }
 		if ($dates.Count -gt 0) { $items = $items.Restrict($dates -join ' AND ') }
@@ -89,6 +120,8 @@ function Find-Mail($session, $r) {
 		foreach ($item in $items) {
 			if ($n -ge $limit) { break }
 			if ($item.Class -ne 43) { continue }
+			# Exchange also counts inline images as attachments.
+			if ($r.attachments -and -not (Test-Document $item)) { continue }
 			$found.Add((Get-Summary $item $folder.FolderPath))
 			$n++
 		}
@@ -133,6 +166,10 @@ function New-Draft($session, $r) {
 		$original = $session.GetItemFromID($r.replyTo)
 		$draft = if ($r.replyAll) { $original.ReplyAll() } else { $original.Reply() }
 		$draft.HTMLBody = '<div>' + (Html $r.body) + '</div>' + $draft.HTMLBody
+	} elseif ($r.forward) {
+		# Forward keeps the original's attachments and inline images.
+		$draft = $session.GetItemFromID($r.forward).Forward()
+		$draft.HTMLBody = '<div>' + (Html $r.body) + '</div>' + $draft.HTMLBody
 	} else {
 		$draft = $session.Application.CreateItem(0)
 		$draft.Subject = [string]$r.subject
@@ -140,7 +177,7 @@ function New-Draft($session, $r) {
 	}
 	if ($r.to) { $draft.To = [string]$r.to }
 	if ($r.cc) { $draft.CC = [string]$r.cc }
-	if ($r.subject -and $r.replyTo) { $draft.Subject = [string]$r.subject }
+	if ($r.subject -and ($r.replyTo -or $r.forward)) { $draft.Subject = [string]$r.subject }
 	foreach ($path in @($r.attachments | Where-Object { $_ })) { [void]$draft.Attachments.Add([string]$path) }
 	$draft.Save()
 	$saved = [ordered]@{
@@ -170,6 +207,7 @@ try {
 		'read' { Get-Mail ($session.GetItemFromID($r.id)) }
 		'thread' { , (Get-Thread $session $r.id) }
 		'draft' { New-Draft $session $r }
+		'save' { Save-Attachments $session $r }
 		'discard' { Remove-Draft $session $r.id }
 		default { throw "unknown operation: $($r.op)" }
 	}
