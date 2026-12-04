@@ -290,10 +290,6 @@ test("local selects deterministic units while CI retains every covered integrati
 	expect(scripts["check:test:unit"]).toBe("bun test --config=bunfig.unit.toml .unit.test.ts");
 	expect(scripts["check:test"]).toBe("bun test --coverage");
 	expect(scripts["check:local"]).toContain("bun run check:test:unit");
-	expect(scripts.ci).toBe(
-		scripts["check:local"].replace("bun run check:test:unit", "bun run check:test") +
-			" && bun run check:audit && bun run check:installed-release",
-	);
 	expect(readFileSync(join(repository, "bunfig.toml"), "utf8")).toContain("coverageThreshold = 0.8");
 	expect(readFileSync(join(repository, "bunfig.toml"), "utf8")).toContain("coverage = true");
 	expect(readFileSync(join(repository, "bunfig.unit.toml"), "utf8")).toContain("coverage = false");

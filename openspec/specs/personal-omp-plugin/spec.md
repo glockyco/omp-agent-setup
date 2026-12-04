@@ -193,21 +193,29 @@ The repository SHALL publish marketplace `glockyco` with plugin `personal` and r
 
 ### Requirement: Isolated complete release verification
 
-The release gate SHALL validate the catalog and demonstrate install, complete runtime discovery and upgrade under isolated temporary profiles on Linux, macOS and native Windows. It SHALL use no provider credentials or model requests, leave real OMP state unchanged and clean its owned state. All platforms SHALL retain positive and negative capability/upgrade controls, using a verified official binary selected by one reviewed tag and six-digest pin.
+The release gate SHALL validate the catalog and demonstrate install, complete runtime discovery and upgrade under isolated temporary profiles on Linux, macOS and native Windows. It SHALL use no provider credentials or model requests, leave real OMP state unchanged and clean its owned state. All platforms SHALL retain positive and negative capability and upgrade controls, using a verified official binary selected by one reviewed tag and six-digest pin aligned with the host runtime.
 
 #### Scenario: Observe the complete installed surface
 
 - **WHEN** the gate verifies a candidate release from its installed cache
-- **THEN** it observes every extension factory, the commit and vault tools, every skill and support asset, always-applied policy and every LSP override
-- **AND** a list or doctor result alone does not satisfy runtime verification
+- **THEN** it observes the tools through OMP's live registry and verifies discovery of the skills, always-applied rules, MCP capabilities and LSP overrides
+- **AND** skill and rule expectations come from the reference payload, not a second inventory or copied policy prose
+- **AND** a plugin list or doctor result alone does not satisfy runtime verification
 - **AND** deterministic executable probes prove configuration selection, not real language-server protocol or native-browser acceptance
-- **AND** no platform skips a positive or negative capability/upgrade control because its Unix process or terminal fixture is unavailable
+- **AND** no platform skips a positive or negative capability or upgrade control because its Unix process or terminal fixture is unavailable
+
+#### Scenario: Confirm installed payload parity
+
+- **WHEN** the manager copies the payload into its cache
+- **THEN** the gate compares the installed files to the source by path and bytes, and verifies readability and applicable executable permissions
+- **AND** the native suite verifies the same Bun behavior once, without rerunning it against the verified copy
+- **AND** Python behaviors that rely on the install location or its process environment still run from the installed cache
 
 #### Scenario: Provision an isolated official runtime
 
 - **WHEN** setup provisions the selected release gate runtime
 - **THEN** it downloads only the host asset from its fixed release URL, verifies the pinned digest before execution and uses the absolute executable
-- **AND** setup does not fetch release metadata, require a GitHub token, run a PATH/registry-changing installer, or depend on Nix or a contributor's OMP
+- **AND** setup does not fetch release metadata, require a GitHub token, run a PATH or registry-changing installer, or depend on Nix or a contributor's OMP
 - **AND** partial setup removes everything it created and final CI cleanup runs after successful setup even if later gates fail
 - **AND** Windows home, application-data and temporary roots remain isolated
 
@@ -231,7 +239,7 @@ The release gate SHALL validate the catalog and demonstrate install, complete ru
 #### Scenario: Native Windows complete gate
 
 - **WHEN** CI runs the selected official OMP binary and candidate personal release on Windows
-- **THEN** actual installation, fresh capability discovery, terminal-observed LSP selection, installed-cache behavior tests, damaged-candidate controls, and upgrade/state preservation execute without WSL or Nix
+- **THEN** actual installation, fresh capability discovery, terminal-observed LSP selection, installed-cache Python behavior tests, damaged-candidate controls, and upgrade and state preservation execute without WSL or Nix
 - **AND** temporary HOME, USERPROFILE, APPDATA, LOCALAPPDATA, and temp roots contain the test's state and are cleaned afterward
 
 #### Scenario: Scratch lies beneath an already configured ancestor
@@ -271,7 +279,7 @@ The release gate SHALL validate the catalog and demonstrate install, complete ru
 #### Scenario: A delayed fixture case cannot corrupt another case
 
 - **WHEN** a native launcher fixture is delayed or fails after another case has completed
-- **THEN** its owned scratch and captured environment/request/provision inputs remain independent, and it cannot remove or change the other case's profile, executable identity, or evidence log
+- **THEN** its owned scratch and captured environment, request and provision inputs remain independent, and it cannot remove or change the other case's profile, executable identity, or evidence log
 - **AND** compiled executable fixtures are prepared once per test file and reused through per-case hardlinks with explicit 30 s case bounds
 
 #### Scenario: Isolated gate fails during a terminal probe
@@ -338,12 +346,12 @@ The plugin SHALL ship a separate always-applied rule for repository documentatio
 
 ### Requirement: Native repository hooks
 
-Repository development and Git hooks SHALL use the pinned native toolchain on Linux, macOS and Windows without Nix. Hooks SHALL use installed tools and retain staged formatting, type checks, commit-message validation, frozen installation and the fast `check:local` gate. When path classification selects native CI, hosted Linux and Windows SHALL run complete native CI with both test sets and the unchanged complete-suite coverage floor.
+Development and hooks SHALL use the pinned native toolchain without Nix. Hooks SHALL use installed tools and retain staged formatting, type checks, commit-message validation, frozen installation and `check:local`. When selected, Linux and Windows CI SHALL run both test sets with the unchanged full-suite coverage floor. Hosted artifact-only validation SHALL run in the reusable OpenSpec workflow.
 
 #### Scenario: Commit from a native Windows client
 
 - **WHEN** a native Windows Git client invokes the installed repository hooks after documented setup
-- **THEN** formatting/type checks and commit-message validation run without a Nix shell or WSL
+- **THEN** formatting and type checks and commit-message validation run without a Nix shell or WSL
 - **AND** a failed applicable hook prevents the Git operation
 - **AND** pre-push covers toolchain, lint, types, dead code, release version, deterministic unit tests, adapter freshness and strict artifact validation
 
@@ -356,10 +364,10 @@ Repository development and Git hooks SHALL use the pinned native toolchain on Li
 #### Scenario: Push runs from a Git hook environment
 
 - **WHEN** the pre-push hook inherits Git's repository-local environment variables
-- **THEN** its native child receives the correctly sanitized environment and runs frozen installation plus the fast local gate, without network audit or installed-release download/terminal checks
+- **THEN** its native child receives the correctly sanitized environment and runs frozen installation plus the fast local gate, without network audit or installed-release download and terminal checks
 - **AND** sanitization does not depend on POSIX shell substitution or mutate the parent environment
-- **AND** both CI hosts run the complete gate, including audit and installed-release checks, when path classification selects native CI
-- **AND** the local unit selector excludes real OpenSpec/commitlint/lefthook/Git command fixtures and compiled executable launchers, while preserving their complete CI and installed-cache coverage
+- **AND** both CI hosts run the native gate, including toolchain, audit and installed-release checks, when path classification selects native CI
+- **AND** the local unit selector excludes real OpenSpec, commitlint, lefthook and Git command fixtures and compiled executable launchers, which still run in native CI
 - **AND** real external-toolchain and process-lifecycle integration tests retain explicit 30 s case budgets
 
 #### Scenario: A loaded native workstation pushes a change

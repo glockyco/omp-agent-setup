@@ -4,7 +4,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 
-    # The locked OMP that the release gate installs and observes the plugin with.
+    # Additional compatibility check with the retained Nix OMP package.
     llm-agents.url = "github:numtide/llm-agents.nix";
   };
 
@@ -113,10 +113,8 @@
           openspec = self.packages.${system}.openspec;
         in
         {
-          # Installs the candidate release with OMP's real plugin manager into a
-          # disposable profile, observes what a fresh session loads, runs the
-          # behavior tests against the installed cache, and exercises the
-          # negative controls and upgrades. See tests/release_gate.py.
+          # Exercise marketplace and discovery against the retained Nix package.
+          # Hosted native release acceptance uses the separately verified asset.
           release-gate =
             pkgs.runCommand "personal-omp-plugin-release-gate"
               {
@@ -132,7 +130,6 @@
                     ./.omp-plugin
                     ./plugin
                     ./tests
-                    ./bunfig.toml
                   ];
                 };
               }
@@ -168,8 +165,8 @@
                 touch "$out"
               '';
 
-          # This repository defines the check and consumes it like any other,
-          # so the definition cannot drift from what the fleet runs.
+          # Keep the consumer interface exercised by the full flake check.
+          # Hosted artifact validation uses the reusable workflow instead.
           openspec-contracts = self.lib.openspecCheck {
             inherit pkgs;
             src = ./.;
