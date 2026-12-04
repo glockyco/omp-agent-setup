@@ -24,7 +24,7 @@ Read `skill://notes` in the current session before using `edit` or `write` on th
 
 ## Back up the vault
 
-The private notes repository is the backup. It is the only exception to task-owned staging and asking before a push.
+The private notes repository is the backup. Back up after every change to the vault, before you report the change, without waiting for a request, because an unpushed edit has no backup. It is the only exception to task-owned staging and asking before a push.
 
 On the Mac, run the fetch and push in a session that can read the login keychain, such as a [Tern session on the Mac](../tern/SKILL.md). If Git reports a credential failure, report it and stop. Do not reset the branch to work around it.
 
