@@ -118,13 +118,37 @@ class WindowsProcesses:
     def children(self, parents):
         return [pid for pid, parent in self.parents.items() if parent in parents]
 
+    def profile_omp(self, executable, home):
+        """Find this profile's OMP images even after their launching parent has exited."""
+        for candidate in self.psutil.process_iter(["name"]):
+            name = candidate.info["name"]
+            if not name or name.casefold() != executable.name.casefold():
+                continue
+            try:
+                process = self.psutil.Process(candidate.pid)
+                try:
+                    image = Path(process.exe())
+                except self.psutil.AccessDenied:
+                    # The basename alone does not establish ownership.
+                    continue
+                if image != executable:
+                    continue
+                created = self.created(candidate.pid)
+                if created is None:
+                    continue
+                process_home = process.environ().get("HOME")
+                if process_home and Path(process_home) == home:
+                    yield process.pid, created
+            except self.psutil.NoSuchProcess:
+                continue
+
 
 class OwnedTree:
     """Creation-qualified Windows descendants or one Unix process group."""
 
-    def __init__(self, pid):
+    def __init__(self, pid, *, created=None):
         self.pid = pid
-        self.identities = {}
+        self.identities = {} if created is None else {pid: created}
         self.remember()
 
     def remember(self):
@@ -214,6 +238,18 @@ class OwnedTree:
                     return
                 if sig == signal.SIGTERM:
                     time.sleep(grace)
+
+
+def stop_profile_omp(executable, home):
+    # OMP can start a breakaway daemon after the launch snapshot and exit
+    # before the shutdown snapshot. Its image and inherited fake HOME still
+    # identify it without relying on a dead parent's PID.
+    deadline = time.monotonic() + 10
+    while workers := list(WindowsProcesses().profile_omp(executable, home)):
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"owned OMP workers still running for {home}: {workers}")
+        for pid, created in workers:
+            OwnedTree(pid, created=created).stop(grace=0)
 
 
 def stop_spawned_process(process, tree=None, grace=1.0):
@@ -355,6 +391,8 @@ class Profile:
         self.lsp_log = self.root / "lsp.log"
 
     def close(self):
+        if os.name == "nt" and (binary := os.environ.get("OMP_BIN")):
+            stop_profile_omp(Path(binary).resolve(), self.root / "home")
         shutil.rmtree(self.root)
 
     def environment(self, path=None):
