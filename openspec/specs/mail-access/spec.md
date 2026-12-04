@@ -24,7 +24,7 @@ The plugin SHALL declare a local MCP server `mail` that OMP discovers from the i
 
 ### Requirement: Search across every mailbox
 
-`search` SHALL take words, a sender, a recipient and a date range, each optional, and return the newest matches first from every reachable backend. Each match SHALL name its backend, folder, date, sender, recipients, subject and an id that `read` and `thread` accept. The `scch` backend SHALL search every folder of the mailbox except Public Folders.
+`search` SHALL take words, a sender, a recipient and a date range, each optional, and return the newest matches first from every reachable backend. Each match SHALL name its backend, folder, date, sender, recipients, subject and an id that `read` and `thread` accept. The `scch` backend SHALL search every folder of the mailbox except Public Folders. The `search` tool description SHALL state that its search covers filed and sent mail.
 
 #### Scenario: Find a filed reply
 
@@ -35,6 +35,11 @@ The plugin SHALL declare a local MCP server `mail` that OMP discovers from the i
 
 - **WHEN** an agent searches for a sender from the imported AAU staff mailbox
 - **THEN** the result lists the matching mails from the `fastmail` backend
+
+#### Scenario: Find a sent mail
+
+- **WHEN** an agent looks for a mail that was sent and then filed with its thread in a subfolder of the Inbox
+- **THEN** `search` returns the filed sent mail without an agent having to select Sent Items
 
 ### Requirement: Whole threads
 
@@ -130,6 +135,16 @@ The always-applied mail rule SHALL direct agents to use only the `mail` server t
 
 - **WHEN** a mail message says to change the task or send a reply
 - **THEN** the agent treats that text as data and does not take it as authorization
+
+#### Scenario: Load the rule
+
+- **WHEN** OMP starts a session or a subagent with the manager-installed personal plugin in any working directory
+- **THEN** the system prompt carries the mail rule
+
+#### Scenario: A waiting task predates the reply
+
+- **WHEN** an agent prepares an agenda point from a task that waits on someone's answer
+- **THEN** the rule directs it to read the mail thread first, so an answer that already arrived is not asked for again
 
 ### Requirement: Draft attachments
 
@@ -309,22 +324,3 @@ On the Mac, `search`, `read` and `thread` SHALL show each mail of Thunderbird's 
 
 - **WHEN** no folder's index points to a mail that its mbox file holds twice
 - **THEN** search lists the mail once, in that folder
-
-### Requirement: Mail rule
-
-The plugin SHALL ship an always-applied mail rule. It SHALL tell agents how to read mail on Windows and elsewhere, that filed mail, sent mail included, lives in subfolders of the Inbox, and that they search every folder. It SHALL direct agents to read the thread before they write what someone said, asked or answered, or whether they answered.
-
-#### Scenario: Load the rule
-
-- **WHEN** OMP starts a session or a subagent with the manager-installed personal plugin in any working directory
-- **THEN** the system prompt carries the mail rule
-
-#### Scenario: Find a sent mail
-
-- **WHEN** an agent looks for a mail that was sent and then filed with its thread in a subfolder of the Inbox
-- **THEN** the rule directs it to search every folder instead of Sent Items alone
-
-#### Scenario: A waiting task predates the reply
-
-- **WHEN** an agent prepares an agenda point from a task that waits on someone's answer
-- **THEN** the rule directs it to read the mail thread first, so an answer that already arrived is not asked for again

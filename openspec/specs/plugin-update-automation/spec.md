@@ -1,7 +1,7 @@
 # plugin-update-automation Specification
 
 ## Purpose
-Define how the personal OMP plugin receives dependency updates through reviewable pull requests while local development and both CI systems use one Nix-selected toolchain.
+Define reviewable dependency updates and marketplace releases, with native development and release checks and separate validation of the retained Nix interface.
 
 ## Requirements
 
