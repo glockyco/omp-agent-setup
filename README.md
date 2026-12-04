@@ -1,8 +1,6 @@
 # Personal OMP Plugin
 
-Personal OMP Plugin adds commit guidance, research and paper-writing skills, Bitwarden secrets, and OpenSpec workflows to [Oh My Pi](https://github.com/can1357/oh-my-pi). It is a personal configuration, including workflows for the `notes` vault, rather than a general-purpose OMP setup.
-
-The repository publishes the `personal` plugin through the `glockyco` marketplace. It does not install OMP or the external tools its capabilities use.
+This [Oh My Pi](https://github.com/can1357/oh-my-pi) plugin provides personal workflows, including writing, research and work with the `notes` vault. It installs through OMP and leaves host tools and configuration to the host.
 
 ## Install
 
@@ -16,13 +14,11 @@ omp plugin list
 
 Start a new OMP session to load the plugin. Use the plugin manager as the only installation path so OMP does not discover duplicate copies. Do not also pass `--extension` or `--plugin-dir`, or copy the plugin's rules or skills into your configuration.
 
-Install the external tools for the capabilities you use. Vault access needs the official Bitwarden CLI `bw` on PATH. The research helper needs Python 3, and literature surveys need `omp` on PATH for their model calls. Language-server overrides in [plugin/lsp/lsp.json](plugin/lsp/lsp.json) need the corresponding server executables on PATH and matching project markers.
-
-In Tern, the [Research surveys plugin](tern/research-surveys/README.md) shows running and recent literature surveys in the widget bar. Tern installs it separately from OMP's plugin manager.
+Read the [skill](plugin/skills) for each workflow's prerequisites. For secrets, install the official Bitwarden CLI `bw`. For LSP overrides, see the executable and project marker declarations in the [LSP configuration](plugin/lsp/lsp.json). The [Tern survey widget](tern/research-surveys/README.md) installs separately.
 
 ## Upgrade
 
-Hosts set up with nix-config check for newer plugin releases at login and hourly. To update now, refresh the catalog and check for a newer user-scope release:
+To check for a newer user-scope release, refresh the catalog and preview upgrades:
 
 ```sh
 omp plugin marketplace update glockyco
@@ -40,41 +36,25 @@ A named upgrade forces a reinstall, even if the catalog version is unchanged or 
 
 ## Use the skills and workflows
 
-Ask OMP to create a commit, investigate evidence, draft a paper section, run persona trials, [compare visible wording or design options](plugin/skills/compare-options/SKILL.md), work with the `notes` vault, or prepare its weekly review. The [skills](plugin/skills) explain their workflows and prerequisites. The [rules](plugin/rules) apply across sessions.
+Describe the task to OMP or load the relevant [skill](plugin/skills) by name. The [rules](plugin/rules) apply across sessions.
 
-For a fresh session check, use the [Tern skill](plugin/skills/tern/SKILL.md) to open, observe and close a session.
+- Use `/skill:openspec` to choose an OpenSpec workflow, or call one by name, such as `/skill:openspec-propose`.
+- Read [the notes skill](plugin/skills/notes/SKILL.md) before editing the `notes` vault. It explains the structured edit gate and applies to shell and CLI work too.
+- Use `personal_commit --help` with the [commit policy](plugin/skills/commit-policy/SKILL.md) to create a local commit.
+- Use [the Tern skill](plugin/skills/tern/SKILL.md) to check something in a fresh session.
+- For browser annotation, install [Plannotator's OMP plugin](https://github.com/backnotprop/plannotator/tree/main/apps/pi-extension#oh-my-pi-omp) and use its commands. This plugin does not register annotation commands.
 
-Ask OMP to propose, explore, apply, update, sync, or archive an OpenSpec change. To load a workflow by name, type `/skill:openspec-<name>`, for example `/skill:openspec-propose`. Use `/skill:openspec` for help choosing a workflow. The [generated skills](plugin/skills) describe each workflow.
+### Request a secret
 
-## Annotate in the browser
-
-Annotation comes from Plannotator's own OMP plugin. This plugin registers no annotation commands. Install it on each host:
-
-```sh
-omp plugin install @plannotator/pi-extension
-```
-
-Its [README](https://github.com/backnotprop/plannotator/tree/main/apps/pi-extension#oh-my-pi-omp) describes `/plannotator-annotate`, `/plannotator-last` and the tool agents use to open reviews.
-
-## What it changes
-
-OMP manages the installed plugin cache and registry, authentication, sessions, and settings. The plugin payload does not install or update host tools. It contains no credentials, provider or model configuration, sessions, or mutable caches. The vault extension is the only part that writes to `~/.omp`, and only below `~/.omp/vault/`.
-
-`personal_commit` verifies the work tree before previewing, creating or amending a local commit. Stage changes before committing. Use `personal_commit --help` for inputs and the [commit policy](plugin/skills/commit-policy/SKILL.md) for message and push rules.
-
-Structured `edit` and `write` calls to the Obsidian `notes` vault require a successful `read` of `skill://notes` in the current context. This does not cover shell commands, Obsidian CLI calls or direct filesystem writes in eval. Follow the [notes skill](plugin/skills/notes/SKILL.md) on those routes too.
-
-Use `vault --help` to find Bitwarden entries, request a field and use its private delivery file without reading its value into the conversation. The main session unlocks the vault and handles new approvals using OMP dialogs. Headless subagents can use entries marked "Allow always" after unlock or send a non-secret request to the main session.
+Use `vault --help` to find a Bitwarden entry and request its field as a private file. Pass the file without reading its value into the conversation. The main session handles interactive unlock and approval. See [headless access](openspec/specs/vault-access/spec.md#requirement-headless-vault-handoff) for subagents.
 
 The cached unlock expires at local midnight. Delivery files are removed when a later session starts or a vault call detects expiry, or when you lock the vault. No timer deletes them at midnight. Redaction covers registered literal values of at least six characters other than usernames in hooked text. It does not cover encoded values, images or output saved outside the hooks. Same-user code can read the delivery files.
 
 ## Validate OpenSpec in another repository
 
-This repository also publishes a reusable [OpenSpec validation workflow](.github/workflows/openspec.yml). It checks active and archived artifacts without requiring the plugin or the calling repository's dependencies.
+Use the [shared workflow](.github/workflows/openspec.yml) to validate another repository's active and archived OpenSpec artifacts and the specs its open changes would produce. It needs neither the plugin nor the calling repository's dependencies.
 
-CI also archives every open change in a disposable copy of the OpenSpec artifacts and strictly validates the resulting specs. This catches invalid full requirements before merge, even when their deltas pass validation. The simulation leaves the checkout unchanged, accepts repositories with no open changes and does not require unfinished active tasks to be complete.
-
-Call it at job level, replacing the placeholder with a reviewed full release commit SHA:
+Call it at job level with a reviewed full release commit SHA:
 
 ```yaml
 jobs:
@@ -82,9 +62,9 @@ jobs:
     uses: glockyco/omp-agent-setup/.github/workflows/openspec.yml@<reviewed full release SHA>
 ```
 
-If `openspec/` is not at the repository root, pass `openspec-root` under `with` as the repository-relative directory that contains it. Keep the reference immutable so updates can be reviewed. The shared workflow owns the validation flags and uses a generated CLI pin from this repository's [development dependency](package.json). It cannot read that manifest from a caller's checkout. Do not copy its implementation or the plugin's generated adapters into the calling repository.
+Pass `openspec-root` under `with` if the directory containing `openspec/` is not the repository root. Do not copy the validator or generated skills into the calling repository.
 
-Local hooks can validate active and archived artifacts offline with a host-provisioned OpenSpec CLI. These short commands do not simulate archive, so the shared CI check remains required for prospective specs. The expected versions below are generated from the same dependency. The commands stop when the CLI does not match or lacks `validate --archived`. Correct a mismatch through host provisioning, not with a download in the hook.
+For offline hooks, use the host-installed CLI and the matching generated version below. The hook checks active and archived artifacts. Shared CI is still required to check prospective specs. Correct version mismatches or missing archive support through host tooling, not a download in the hook.
 
 POSIX:
 
@@ -115,21 +95,11 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 exit $LASTEXITCODE
 ```
 
-Existing Nix consumers can use `lib.openspecCheck` from [flake.nix](flake.nix).
+See the [fleet validation contract](openspec/specs/fleet-openspec-validation/spec.md) for version parity and the retained Nix interface.
 
 ## Change the plugin
 
-[AGENTS.md](AGENTS.md) covers the development environment, checks, generated adapters, dependency updates, and release procedures. Use its setup instructions before running the complete native gate:
-
-```sh
-bun run ci
-```
-
-[package.json](package.json) defines the individual checks. [openspec/specs](openspec/specs) holds the behavior contracts. Documentation-only changes do not need a version bump. Runtime changes follow the release procedure in AGENTS.md.
-
-Before requesting review, inspect the [CI workflow](.github/workflows/ci.yml) for the hosted Linux and Windows jobs. The [path-selection contract](openspec/specs/repository/ci-path-classification/spec.md) explains when the native jobs are skipped. A skipped job has no runner log. Shared OpenSpec validation must still pass. For local checks, including on macOS, follow [AGENTS.md](AGENTS.md#checks).
-
-Follow the [dependency update procedure](AGENTS.md#dependency-updates) to update the pinned OpenSpec CLI, regenerate the skills and refresh the workflow and offline hook pins together.
+Follow [AGENTS.md](AGENTS.md) to set up the development tools, run checks and prepare a release. The [accepted specs](openspec/specs) describe the behavior to preserve.
 
 ## License
 
