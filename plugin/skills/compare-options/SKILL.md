@@ -1,55 +1,39 @@
 ---
 name: compare-options
-description: Compare visible wording or design choices before they ship in any project, including posts and choices made during other or delegated work.
+description: Compare unsettled wording or design that affects what readers see, understand or do. Get approval before changing the version that will ship.
 ---
 
 # Compare options
 
-Ask which visible wording or design option to ship. Draft and check the options yourself. Reviewers and persona trials check facts and find defects. The person chooses.
+Compare an open choice that materially changes what readers see, understand or do. A cover line, a different layout or the framing of a public post can be a choice. Ordinary drafting, applying exact approved text and fixing a typo or a factual error with one clear correction are not choices. Do not ask for a decision the request, an earlier approval or the evidence already settles.
+
+Work in an isolated file or preview you control. Read the real artifact for context, but do not edit the file, page or draft that will ship, even if it is unpublished, until the person chooses. Do not commit, push or deploy variants. A preview is not a verified checkpoint. Have subagents read this skill and return options, not changes to the artifact that will ship.
 
 ## Choose the path
 
-Use the short path for one label, button caption or sentence that does not move the layout. Use the full path for more than one sentence, any layout change, a visual design choice or a post about the project.
+Use the short path for one label, caption or sentence that does not change layout. Use the full path for a choice spanning multiple sentences, a layout or visual change, or a post about the project. Compare text as text when the choice does not depend on rendering.
 
 ### Short wording
 
-Draft two or three options plus the current text. Check the project's written text rules and approved wording. Put the options in one question card and include one screenshot showing the text in place at its usual width. Do not search for references or take screenshots at multiple widths.
+Draft two or three options plus the current text, if any. Check the project's text rules and approved wording. For a label or caption in an interface, show one screenshot at its usual width. Otherwise show the surrounding text. Do not search for references or take screenshots at multiple widths.
 
 ### Full comparison
 
-1. Frame the decision in the real product with real data. State what the reader needs to do or understand. Read the surrounding content and fix or report related defects. In a post, keep one topic and show its link once.
+1. Name the decision and what the reader needs to do or understand. Read the current artifact and include the actual context and data the reader needs. Fix or report related defects separately. In a post, keep one topic and show its link once.
 2. Ask what each element and sentence lets the reader do. Include an option that leaves out any element they may not need.
 3. Search the project's specs and notes vault for relevant earlier decisions, including from other projects. Explain what transfers and check whether it still holds.
 4. Find relevant references people wrote. Use the actual product as a visual reference where applicable. Borrow structure, not wording, from examples written by agents. Quote and link only references that answer the question.
-5. Draft two to four options that differ in structure, plus the current version. Keep the context the reader needs to act. State game behavior only as observed in the running game or a recording of the same build.
-6. Show each option in place at matching widths in the actual host or a preview you own. For responsive pages, include a phone width and each width where the layout changes. For fixed surfaces, use their actual size. Do not change a borrowed tab to render variants. Inspect every screenshot and fix or report defects in line breaks, alignment and sizing before review.
+5. Draft two to four options that differ in structure, plus the current version if there is one. State game behavior only as observed in the running game or a recording of the same build.
+6. For layout or visual choices, show each option in place at matching widths in the actual host or an isolated preview. For responsive pages, include a phone width and each width where layout changes. For fixed surfaces, use their actual size. Never change a borrowed tab to render variants. Inspect each screenshot and fix or point out defects in line breaks, alignment and sizing. For a text-only choice, show the current excerpt and the proposed text in context in the review. Do not make screenshots for plain text posts, docs or manuscript prose when appearance does not affect the choice.
 
 ## Ask, apply and record
 
-Check each option against the project's written text rules and approved wording. Say which rule or wording an option breaks and what decides between options. Mark a recommendation with a reason and offer "None of these".
+Check each option against project rules and approved wording. Say what decides between the options, mark a recommendation with a reason and offer "None of these". Use `skill://persona-trials` before approval when a candidate changes what someone must do, such as adding an install step. Fix or report trial defects before review. Trial findings inform the comparison but do not settle the choice.
 
-Write the comparison in a project Markdown file, Git-ignored in a public repository. Open it in Plannotator and name the decision, options and recommendation beside the link in chat. If Plannotator cannot open, name the file and ask in chat instead.
+Put the decision, relevant context and options where the recipient can review them in Plannotator. Use `skill://compare-options/references/question-card.md`. Name the decision, options and recommendation beside the review link.
 
-Apply the answer and verify the chosen option in its actual host. Record the current rule or wording with its scope, one exact example and a short reason when needed, in the project's OpenSpec specs or active change, or under Notes in its vault item if there is no repository. Replace an earlier record on the same subject. Do not record options, comparison history or inferences. If a fact changes the approved choice, open a new comparison.
+Apply only what the answer approves and verify it in the actual host. If a fact or trial changes an approved choice materially, reopen the decision in Plannotator before applying the changed version. If the answer rejects the options, address what it names and check nearby content for the same problem. Keep what is already approved and leave earlier rounds out of the new review.
 
-When an answer rejects the options, fix what it names, check the rest of the page for the same problem and keep what earlier answers approved unless the new one changes it.
+Record a lasting decision only in the place that owns it. In a repository with OpenSpec, use the applicable approved OpenSpec workflow, not a direct spec edit based on the card alone. Without OpenSpec, update the repository's existing text rule or decision record. Use the vault item's Notes only for decisions that have no place in its repositories, as `Conventions.md` directs. If no suitable record exists, report that rather than inventing one.
 
-Give a subagent the skill path when its work includes visible wording or design. It returns options without committing, pushing or deploying them.
-
-## Question card
-
-Plannotator shows each card with its choices, a field for another answer and a note, and returns the answers at the top of its feedback.
-
-```markdown
-:::question
-How should the knee guards' bug read?
-
-Recommended: A: the armor counts only after another piece
-
-- [ ] A: the armor counts only after another piece
-- [ ] B: no armor while they are the last piece
-- [ ] None of these
-
-Why: A says when the armor counts and what to do in one sentence.
-:::
-```
+For a lasting rule, record what holds now, where it applies, one exact example and a short reason when needed. Replace an earlier entry on the same subject. Do not record options, review history or guesses.

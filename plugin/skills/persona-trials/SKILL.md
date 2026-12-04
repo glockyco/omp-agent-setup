@@ -1,18 +1,20 @@
 ---
 name: persona-trials
-description: Run requested persona, user or reviewer trials, or check changed instructions that people must act on before publishing.
+description: Run requested persona, user or reviewer trials. Before publishing, trial changes to what people must do, such as a new install step.
 ---
 
 # Persona trials
 
 A persona trial gives a fresh subagent of the task tool the role of someone who will use the material. The agent works through the material as that person and reports where it hesitated, misread or failed. Trials check the material. They are no evidence about real users, so a paper, a thesis or a report must not present them as a user study or as user feedback.
 
+Trial a changed command, step, prerequisite or other instruction that changes what someone must do. A typo or copyedit that preserves the action needs no trial unless requested.
+
 ## Choose the kind of trial
 
 - A reading trial gives the agent the material as text and asks what it would do. It finds unclear wording, missing steps and contradictions. It cannot show that the material works, because agents predict success where real use fails.
 - A real trial lets the agent do it: install, run, use the website through the browser, reproduce the artifact. Use it whenever the question is whether the thing works.
 
-Run reading trials while the wording still changes, then real trials on the version you mean to publish. Reviewer personas for a paper draft are reading trials that see only the PDF. Take their review questions from the `research-paper-writing` skill.
+Run reading trials while drafting. Run real trials on the intended version in private before asking for approval or, if no approval is needed, before publishing. Trials find defects. They do not choose visible wording or design. Reviewer personas for a paper draft see only the PDF and use the review questions in `skill://research-paper-writing`.
 
 ## Write the prompts
 
@@ -57,5 +59,5 @@ You act as one person using <material> for real. Your persona is in the task.
 - Treat each report as a claim. Confirm the outcome yourself from logs, files, the rendered page or the program's output before acting on it.
 - Count how many personas hit each problem, and separate defects from wishes. Personas reliably ask for more explanation. Add text only where a persona failed or would have failed, and keep the material's own length and style rules.
 - Search for the same defect elsewhere, because a wrong instruction is often repeated on other pages.
-- Fix the material, then run a fresh round on the changed version.
+- Fix defects and run a fresh round in private. If the fix materially changes an approved choice, get renewed approval through `skill://compare-options` before applying it.
 - Record the findings and fixes in the change record, not in the material.

@@ -1,8 +1,8 @@
 ---
 alwaysApply: true
-description: Compare visible wording and design choices before they ship.
+description: Compare unsettled visible choices away from the artifact that will ship.
 ---
 
 # Compare options
 
-Follow `skill://compare-options` before shipping a visible wording or design choice in any project.
+For an unsettled visible wording or design choice that will ship, follow `skill://compare-options` and keep variants in a private preview until the choice is approved.

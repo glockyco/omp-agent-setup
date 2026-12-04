@@ -55,6 +55,8 @@ OPENSPEC_REFERENCES = {
     f"skills/openspec/references/{name}.md"
     for name in ("answers", "where-things-stand", "without-skills")
 }
+QUESTION_CARD_REFERENCE = "skills/compare-options/references/question-card.md"
+QUESTION_CARD_URI = f"skill://{QUESTION_CARD_REFERENCE.removeprefix('skills/')}"
 RULE_HEADINGS = {
     "personal-policy": "# Personal policy",
     "plain-prose": "# Plain prose",
@@ -63,6 +65,10 @@ RULE_HEADINGS = {
     "compare-options": "# Compare options",
     "mail": "# Mail",
 }
+ACTIONABLE_CLAIM_RULE = (
+    "Check the authoritative source before making a claim someone might act on about code, tools, services, "
+    "documents or people. Use the smallest relevant check and label anything you could not verify as unchecked."
+)
 DURABLE_WORK_RULE = (
     "Write work that should outlive the session into its repository, the `notes` vault or a synced documents folder, "
     "never into a temporary directory, because the system deletes files there."
@@ -608,6 +614,10 @@ def capability_findings(commands, prompt, errors):
     for rule, heading in RULE_HEADINGS.items():
         if heading not in prompt:
             findings.append(f"always-applied rule {rule} not in the system prompt")
+    if ACTIONABLE_CLAIM_RULE not in prompt:
+        findings.append("actionable claim verification instruction not in the system prompt")
+    if QUESTION_CARD_URI not in prompt:
+        findings.append("shared question card reference not in the system prompt")
     if DURABLE_WORK_RULE not in prompt:
         findings.append("durable work storage instruction not in the system prompt")
     if TRANSFERRED_TASK_RULE not in prompt:
@@ -742,6 +752,7 @@ class InstalledRelease(unittest.TestCase):
         path = self.install_path()
         cached = payload_files(path)
         self.assertEqual(OPENSPEC_REFERENCES.difference(cached), set())
+        self.assertIn(QUESTION_CARD_REFERENCE, cached)
         survey_reference = "skills/research-evidence/references/survey.md"
         self.assertIn(survey_reference, cached)
         self.assertTrue(os.access(path / survey_reference, os.R_OK))
@@ -900,6 +911,15 @@ class LostCapabilities(unittest.TestCase):
     def test_missing_rule(self):
         findings = self.findings_after(lambda release: (release / PAYLOAD / "rules" / "personal-policy.md").unlink())
         self.assertIn("always-applied rule personal-policy not in the system prompt", findings)
+
+    def test_missing_actionable_claim_instruction(self):
+        def remove_instruction(release):
+            policy = release / PAYLOAD / "rules" / "personal-policy.md"
+            policy.write_text(policy.read_text().replace(ACTIONABLE_CLAIM_RULE, ""))
+
+        findings = self.findings_after(remove_instruction)
+        self.assertIn("actionable claim verification instruction not in the system prompt", findings)
+        self.assertNotIn("always-applied rule personal-policy not in the system prompt", findings)
 
     def test_missing_durable_work_instruction(self):
         def remove_instruction(release):

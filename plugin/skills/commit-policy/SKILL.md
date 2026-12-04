@@ -17,15 +17,13 @@ Before each commit:
 4. Confirm that the staged change has one subject and that applicable checks pass.
 5. Call `personal_commit`.
 
-Keep another task's changes out of an ordinary commit. If you cannot separate the changes safely, wait. The private notes vault backup is the only staging exception and follows the [notes skill](skill://notes).
+If you cannot separate another task's changes safely, wait. Only the private vault backup follows the [notes skill](skill://notes) for what may be staged and pushed without a request.
 
 ## Preserve useful history
 
 Create a new commit when later work makes a distinct correction or improvement to a valid checkpoint. This preserves the development sequence and gives the user a rollback point.
 
 Amend only when the user requests it or when the immediate commit does not yet represent the intended atomic action. Do not amend a valid checkpoint only to make the final history appear perfect.
-
-Do not push commits or tags without an explicit request. The [notes backup procedure](skill://notes) authorizes only its private backup push.
 
 ## Write the message
 
