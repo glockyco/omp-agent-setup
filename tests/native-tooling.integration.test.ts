@@ -66,6 +66,7 @@ test("real native generation/check preserves all checkout bytes and non-OpenSpec
 	expect(readdirSync(skillRoot).sort()).toEqual([...generated, "personal"]);
 	expect(readdirSync(join(skillRoot, "openspec/references")).sort()).toEqual([
 		"answers.md",
+		"root.md",
 		"where-things-stand.md",
 		"without-skills.md",
 	]);
@@ -82,10 +83,11 @@ test("real native generation/check preserves all checkout bytes and non-OpenSpec
 			for (const match of text.matchAll(/\/skill:([\w-]+)/g))
 				expect(generated).toContain(match[1] ?? "");
 		}
+	}
+	const rootGuide = "openspec/references/root.md";
+	for (const skill of generated.filter(name => name !== "openspec")) {
 		const text = readFileSync(join(skillRoot, skill, "SKILL.md"), "utf8");
-		expect(text).toContain("without OpenSpec");
-		expect(text).toContain("existing registered store");
-		expect(text).toContain("stop before writing");
+		expect(text).toContain("skill://openspec/references/root.md");
 	}
 	for (const file of ["openspec-archive-change/SKILL.md", "openspec/references/without-skills.md"]) {
 		const text = readFileSync(join(skillRoot, file), "utf8");
@@ -96,12 +98,9 @@ test("real native generation/check preserves all checkout bytes and non-OpenSpec
 		expect(text).toContain("`archive_confirmation_required` for spec updates");
 		expect(text).toContain("Only if the count is still zero, rerun with `--yes`");
 	}
-	for (const file of ["openspec-sync-specs/SKILL.md", "openspec/references/without-skills.md"]) {
-		const text = readFileSync(join(skillRoot, file), "utf8");
-		expect(text).not.toContain("`openspec validate --specs`");
-		expect(text).toContain("`openspec validate --specs --strict` with the same selected-root flags");
-		expect(text).toMatch(/validation fail(?:s|ure)[^\n]+(?:stop|Do not archive)/i);
-	}
+	const sync = readFileSync(join(skillRoot, "openspec-sync-specs/SKILL.md"), "utf8");
+	expect(sync).toContain("`openspec validate --specs --strict` with the same selected-root flags");
+	expect(sync).toMatch(/validation fails[^\n]+stop/);
 	for (const [path, content] of mirrors)
 		expect(readFileSync(join(root, path), "utf8")).toBe(content);
 	async function git(args: string[]): Promise<string> {
@@ -140,6 +139,45 @@ test("real native generation/check preserves all checkout bytes and non-OpenSpec
 	expect(snapshot(root)).toEqual(before);
 	expect(await git(["status", "--porcelain"])).toBe("");
 	expect(readFileSync(join(root, "plugin/skills/personal/SKILL.md"), "utf8")).toBe("not generated");
+
+	// Execute the published inspection commands against a consumer with an existing copy.
+	const consumer = fixture();
+	put(consumer, "openspec/config.yaml", "schema: spec-driven\n");
+	put(consumer, ".agents/skills/openspec/SKILL.md", "old project copy");
+	const commands = new Set<string>();
+	for (const file of [
+		"openspec/SKILL.md",
+		"openspec/references/answers.md",
+		"openspec-update-change/SKILL.md",
+	]) {
+		const text = readFileSync(join(skillRoot, file), "utf8");
+		for (const match of text.matchAll(/`openspec update([^`]*)`/g)) {
+			commands.add(match[1]?.trim() ?? "");
+		}
+	}
+	expect([...commands].sort()).toEqual(["--dry-run --json", "--help"]);
+	const beforeInspection = snapshot(consumer);
+	for (const command of commands) {
+		const child = Bun.spawn(["node", cli, "update", ...command.split(" ")], {
+			cwd: consumer,
+			env: {
+				...process.env,
+				HOME: consumer,
+				USERPROFILE: consumer,
+				OPENSPEC_TELEMETRY: "0",
+				OPENSPEC_NO_UPDATE_CHECK: "1",
+			},
+			stdout: "ignore",
+			stderr: "inherit",
+		});
+		expect(await child.exited).toBe(0);
+	}
+	expect(snapshot(consumer)).toEqual(beforeInspection);
+
+	rmSync(join(skillRoot, rootGuide));
+	expect(await openspecAdapters(root, "check", ["node", cli])).toEqual([
+		`Missing adapter: skills/${rootGuide}`,
+	]);
 }, 30000);
 
 const validSpec =

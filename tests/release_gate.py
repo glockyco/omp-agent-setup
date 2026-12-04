@@ -53,7 +53,7 @@ SKILLS = [
 ]
 OPENSPEC_REFERENCES = {
     f"skills/openspec/references/{name}.md"
-    for name in ("answers", "where-things-stand", "without-skills")
+    for name in ("answers", "root", "where-things-stand", "without-skills")
 }
 QUESTION_CARD_REFERENCE = "skills/compare-options/references/question-card.md"
 QUESTION_CARD_URI = f"skill://{QUESTION_CARD_REFERENCE.removeprefix('skills/')}"
@@ -972,7 +972,7 @@ class LostCapabilities(unittest.TestCase):
         self.assertIn(asset.as_posix(), payload_files(REPOSITORY / PAYLOAD))
 
     def test_missing_openspec_reference_is_visible_in_the_cache(self):
-        asset = "skills/openspec/references/without-skills.md"
+        asset = "skills/openspec/references/root.md"
         (self.profile.release / PAYLOAD / asset).unlink()
         self.profile.install()
         [(entry, _)] = self.profile.installed()

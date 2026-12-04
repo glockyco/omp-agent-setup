@@ -11,7 +11,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { openspecMirrors } from "./check-toolchain.ts";
-import { transformSkillMarkdown, workflowSkills } from "./openspec-skill-policy.ts";
+import {
+	openSpecRootGuide,
+	transformSkillMarkdown,
+	workflowSkills,
+} from "./openspec-skill-policy.ts";
 
 const requiredSkills = ["openspec", ...Object.values(workflowSkills)];
 
@@ -110,6 +114,7 @@ export async function openspecAdapters(
 			const content = transformSkillMarkdown(name.slice("skills/".length), source);
 			if (content !== source) writeFileSync(join(generated, name), content);
 		}
+		writeFileSync(join(generated, "skills/openspec/references/root.md"), openSpecRootGuide);
 		const payload = join(root, "plugin");
 		if (mode === "check") return compareAdapters(payload, generated);
 		const findings = openspecMirrors(root, "sync");

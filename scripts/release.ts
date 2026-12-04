@@ -34,6 +34,7 @@ export const SKILLS = [
 /** Support files that a skill reads at run time; losing one breaks the skill, not discovery. */
 export const SKILL_ASSETS = [
 	"skills/openspec/references/answers.md",
+	"skills/openspec/references/root.md",
 	"skills/openspec/references/where-things-stand.md",
 	"skills/openspec/references/without-skills.md",
 	"skills/research-evidence/references/survey.md",

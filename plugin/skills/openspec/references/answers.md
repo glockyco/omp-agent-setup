@@ -18,6 +18,11 @@ Use this when the user asks how OpenSpec works or how to set it up. Check an ans
 - A dashboard of everything: `openspec view`.
 
 ## Configure an existing OpenSpec project
+
+If configuration work needs project state, first follow `skill://openspec/references/root.md`.
+
+Get the OpenSpec skills through OMP's managed `personal@glockyco` plugin. Follow its upgrade procedure in the [plugin README](https://github.com/glockyco/omp-agent-setup#upgrade). Do not refresh or install project copies. For an explicit request to inspect the OpenSpec CLI, `openspec update --help` and `openspec update --dry-run --json` are read-only.
+
 - Teach agents something about this project: add a short line under `context` in `openspec/config.yaml`. Edit the file only after the user approves the wording.
 - See or change the artifact workflow: `openspec schemas` lists the schemas, `openspec templates` shows where each artifact's template comes from.
 

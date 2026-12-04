@@ -252,29 +252,9 @@ test("OpenSpec policy maps each legacy slash spelling and keeps CLI commands and
 	);
 });
 
-test("OpenSpec policy preserves automatic no-root and registered store handling", () => {
-	const source = [
-		"Store selection uses `openspec store list --json` and `--store <id>`.",
-		"- **Auto-selected**: continue without OpenSpec.",
-		"- **Explicit OpenSpec request**: offer `openspec init`.",
-		"",
-		"In both branches, never create the root as a side effect: ask first.",
-	].join("\n");
-	const result = transformSkillMarkdown("openspec-explore/SKILL.md", source);
-	expect(result).toContain("**Auto-selected**: continue without OpenSpec.");
-	expect(result).toContain("use an existing registered store (`--store <id>`)");
-	expect(result).toContain("Do not initialize a consumer repository");
-	expect(result).not.toContain("openspec init");
-	expect(() =>
-		transformSkillMarkdown(
-			"openspec-explore/SKILL.md",
-			source.replace("In both branches", "Otherwise"),
-		),
-	).toThrow("expected one policy anchor");
-});
-
 test("OpenSpec archive policy gates writes before running the store-aware CLI", () => {
 	const source = [
+		"**Store selection:** Use the selected store.",
 		"- **Explicit OpenSpec request**: offer `openspec init`.",
 		"",
 		"In both branches, never create the root as a side effect: ask first.",
