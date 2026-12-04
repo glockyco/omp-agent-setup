@@ -98,15 +98,15 @@ Main protection SHALL apply to all actors, including administrators and automati
 
 ### Requirement: Deliberate runtime release
 
-Plugin behavior, native release-tool pins and retained `llm-agents` changes SHALL require human review, applicable gates and explicit authorization before publication or downstream consumption. Runtime releases SHALL use native marketplace delivery. An authorized merge into the marketplace's default branch SHALL publish the versioned release. Its tag SHALL identify the published commit without controlling host availability.
+Plugin behavior, native release-tool pins and retained `llm-agents` changes SHALL require human review and applicable gates before publication or downstream consumption. Green required checks SHALL authorize the merge of a requested pull request. Runtime releases SHALL use native marketplace delivery. A merge into the marketplace's default branch SHALL publish the versioned release. Its tag SHALL identify the published commit without controlling host availability.
 
 #### Scenario: Merge a behavior update
 
-- **WHEN** a reviewed runtime release passes all applicable pre-merge gates and its merge is explicitly authorized
-- **THEN** merging it into the default branch makes the new release available to marketplace refresh immediately, even before tagging
+- **WHEN** a requested runtime release pull request passes all required checks against the current default branch
+- **THEN** it merges without a separate approval, and merging it into the default branch makes the new release available to marketplace refresh immediately, even before tagging
 - **AND** CI on a default-branch push detects problems after publication and does not replace the pre-merge gate
 - **AND** authentication and elevated host operations remain interactive
-- **AND** behavior-changing pushes, merges and release tags require explicit authorization
+- **AND** pushing a branch requires an explicit request
 
 #### Scenario: Verify the new deployment
 
