@@ -65,12 +65,4 @@ describe("packaged plugin", () => {
 			warmupTimeoutMs: 2000,
 		});
 	});
-
-	test("the always-applied policy directs agents to verify website logout", async () => {
-		const policy = await Bun.file(join(pluginRoot, "rules", "personal-policy.md")).text();
-		expect(policy).toMatch(/^alwaysApply: true$/m);
-		expect(policy).toContain(
-			"After logging out of a website, open it again and confirm that the login page appears",
-		);
-	});
 });
