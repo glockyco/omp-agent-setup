@@ -471,6 +471,51 @@ class TerminalTests(unittest.TestCase):
                     Profile()
             self.assertFalse(failed.exists())
 
+    @unittest.skipUnless(os.name == "nt", "Windows breakaway processes")
+    def test_profile_cleanup_reaps_orphaned_omp_without_touching_another_home(self):
+        import psutil
+
+        executable = Path(sys._base_executable).resolve()
+        launcher = (
+            "import subprocess, sys; "
+            "worker = subprocess.Popen([sys.executable, '-c', "
+            "'from pathlib import Path; import time; "
+            "Path(\"ready\").touch(); time.sleep(120)'], "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, "
+            "creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP); "
+            "print(worker.pid)"
+        )
+        with tempfile.TemporaryDirectory() as foreign_home, patch.dict(os.environ, {"OMP_BIN": str(executable)}):
+            profile = Profile()
+            workers = []
+            try:
+                for cwd, home in ((profile.work, profile.home), (Path(foreign_home), Path(foreign_home))):
+                    result = subprocess.run(
+                        [str(executable), "-c", launcher], cwd=cwd,
+                        env={**profile.environment(), "HOME": str(home)},
+                        capture_output=True, text=True, timeout=10, check=True,
+                    )
+                    process = psutil.Process(int(result.stdout))
+                    workers.append(process)
+                    deadline = time.monotonic() + 5
+                    while not (cwd / "ready").exists():
+                        if time.monotonic() >= deadline:
+                            self.fail(f"detached worker {process.pid} did not start")
+                        time.sleep(.025)
+                    self.assertTrue(process.is_running())
+                owned, foreign = workers
+                profile.close()
+                self.assertFalse(owned.is_running())
+                self.assertFalse(profile.root.exists())
+                self.assertTrue(foreign.is_running())
+            finally:
+                for process in workers:
+                    if process.is_running():
+                        process.kill()
+                        process.wait(10)
+                if profile.root.exists():
+                    profile.close()
+
     def test_plugin_manager_retries_only_windows_rename_refusals(self):
         eperm = subprocess.CompletedProcess([], 1, "", "Error: EPERM: operation not permitted, rename 'a.staging-1' -> 'a'")
         done = subprocess.CompletedProcess([], 0, "installed", "")
