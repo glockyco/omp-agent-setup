@@ -208,3 +208,21 @@ The `vault` tool description SHALL state that the tool only reads from Bitwarden
 - **THEN** the description directs it to open vault.bitwarden.com in a Tern browser tab and ask the person to sign in there, because the Bitwarden extension in their Chrome blocks the connection to the web vault tab
 - **AND** it directs the agent to create the entry or use the page's own search to find the existing entry and edit it there, filling secret fields from files so values never enter the conversation
 - **AND** it directs the agent not to reload or navigate that tab because reloading locks the web vault
+
+### Requirement: Scoped vault runtime state
+
+The plugin SHALL keep vault profiles, approvals, cached unlock keys, `bw` data and delivery files beneath `~/.omp/vault/` only as specified by vault-access. It SHALL NOT write unrelated OMP state, store credentials in the payload, install Bitwarden, or create a second delivery owner.
+
+#### Scenario: Load without Bitwarden
+
+- **WHEN** the manager-installed plugin loads with no `bw` on PATH
+- **THEN** all extension factories and non-vault capabilities remain discoverable
+- **AND** the vault capability explains its missing host prerequisite only when used
+- **AND** loading does not create a logged-in profile or prompt for credentials
+
+#### Scenario: Installed vault capability verification
+
+- **WHEN** the isolated release gate loads the installed candidate
+- **THEN** it verifies vault tool registration from the installed cache without a real vault or provider credential
+- **AND** every vault state path stays within the redirected disposable home
+- **AND** absence or damage of the vault extension fails the gate
