@@ -5,6 +5,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -61,6 +62,31 @@ export function compareAdapters(payload: string, generated: string): string[] {
 	return findings;
 }
 
+function publishAdapter(staged: string, destination: string): void {
+	if (!existsSync(destination)) {
+		renameSync(staged, destination);
+		return;
+	}
+	const previous = new Map(
+		readdirSync(destination, { withFileTypes: true }).map(entry => [entry.name, entry]),
+	);
+	for (const entry of readdirSync(staged, { withFileTypes: true })) {
+		const from = join(staged, entry.name);
+		const to = join(destination, entry.name);
+		const old = previous.get(entry.name);
+		previous.delete(entry.name);
+		if (!old) renameSync(from, to);
+		else if (entry.isDirectory() && old.isDirectory()) publishAdapter(from, to);
+		else if (entry.isFile() && old.isFile()) {
+			if (!readFileSync(from).equals(readFileSync(to))) renameSync(from, to);
+		} else {
+			rmSync(to, { recursive: true });
+			renameSync(from, to);
+		}
+	}
+	for (const name of previous.keys()) rmSync(join(destination, name), { recursive: true });
+}
+
 export async function openspecAdapters(
 	root: string,
 	mode: "check" | "sync",
@@ -72,7 +98,12 @@ export async function openspecAdapters(
 		const findings = openspecMirrors(root, "check");
 		if (findings.length) return findings;
 	}
-	const scratch = mkdtempSync(join(tmpdir(), "personal-openspec-adapters-"));
+	// Sync stages on the checkout's filesystem so publishing uses same-volume renames.
+	const scratch = mkdtempSync(
+		mode === "sync"
+			? join(root, ".openspec-adapters-")
+			: join(tmpdir(), "personal-openspec-adapters-"),
+	);
 	try {
 		const project = join(scratch, "project");
 		const home = join(scratch, "home");
@@ -119,13 +150,17 @@ export async function openspecAdapters(
 		if (mode === "check") return compareAdapters(payload, generated);
 		const findings = openspecMirrors(root, "sync");
 		if (findings.length) return findings;
-		rmSync(join(payload, "commands"), { recursive: true, force: true });
-		for (const name of ownedSkills(payload)) {
-			rmSync(join(payload, "skills", name), { recursive: true, force: true });
-		}
+		const payloadSkills = join(payload, "skills");
+		mkdirSync(payloadSkills, { recursive: true });
+		// Replacing nonempty directories is not portable. Keep retained paths published.
 		for (const name of generatedSkills) {
-			cpSync(join(generated, "skills", name), join(payload, "skills", name), { recursive: true });
+			publishAdapter(join(generated, "skills", name), join(payloadSkills, name));
 		}
+		const generatedNames = new Set(generatedSkills);
+		for (const name of ownedSkills(payload)) {
+			if (!generatedNames.has(name)) rmSync(join(payloadSkills, name), { recursive: true });
+		}
+		rmSync(join(payload, "commands"), { recursive: true, force: true });
 		return [];
 	} finally {
 		rmSync(scratch, { recursive: true, force: true });

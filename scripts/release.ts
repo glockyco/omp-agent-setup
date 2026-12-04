@@ -8,35 +8,22 @@ export const PAYLOAD = "plugin";
 // Git tree paths use forward slashes; join with the root for native filesystem access.
 export const CATALOG = ".omp-plugin/marketplace.json";
 
-export const EXTENSIONS = [
-	"./extensions/notes-vault-edit-gate.ts",
-	"./extensions/personal-commit.ts",
-	"./extensions/vault.ts",
-];
-export const SKILLS = [
+// Keep an independent check for a capability deleted from the source tree.
+// The installed gate derives what OMP must discover from that tree instead.
+const SKILLS = [
 	"commit-policy",
 	"compare-options",
 	"finances",
 	"notes",
-	"openspec",
-	"openspec-apply-change",
-	"openspec-archive-change",
-	"openspec-explore",
-	"openspec-propose",
-	"openspec-sync-specs",
-	"openspec-update-change",
 	"persona-trials",
 	"research-evidence",
 	"research-paper-writing",
 	"tern",
 	"weekly-review",
 ];
-/** Support files that a skill reads at run time; losing one breaks the skill, not discovery. */
-export const SKILL_ASSETS = [
-	"skills/openspec/references/answers.md",
-	"skills/openspec/references/root.md",
-	"skills/openspec/references/where-things-stand.md",
-	"skills/openspec/references/without-skills.md",
+// These runtime assets are not OMP discovery entries.
+const SKILL_ASSETS = [
+	"skills/compare-options/references/question-card.md",
 	"skills/research-evidence/references/survey.md",
 	"skills/research-evidence/scripts/search_index.py",
 	"skills/research-evidence/scripts/survey.py",
@@ -45,7 +32,7 @@ export const SKILL_ASSETS = [
 	"skills/research-paper-writing/references/introduction.md",
 	"skills/research-paper-writing/references/examples/index.md",
 ];
-export const RULES = [
+const RULES = [
 	"rules/personal-policy.md",
 	"rules/plain-prose.md",
 	"rules/documentation.md",
@@ -56,9 +43,6 @@ export const RULES = [
 export const LSP_CONFIG = "./lsp/lsp.json";
 /** The plugin's MCP declaration, which OMP reads from the payload root. */
 export const MCP_CONFIG = ".mcp.json";
-export const MCP_SERVERS: Record<string, readonly string[]> = {
-	mail: ["mail/server.py", "mail/outlook.ps1"],
-};
 /** Entries that belong to development, never to the installed payload. */
 const DEVELOPMENT_ENTRIES: Record<string, true> = {
 	tests: true,
@@ -161,7 +145,7 @@ export function validateReleaseTree(root: string, platform = process.platform): 
 	}
 
 	const payload = join(root, PAYLOAD);
-	let manifest: { version?: string; omp?: { extensions?: string[] } };
+	let manifest: { version?: string; omp?: { extensions?: unknown } };
 	try {
 		manifest = readJson(join(payload, "package.json")) as typeof manifest;
 	} catch (error) {
@@ -172,11 +156,25 @@ export function validateReleaseTree(root: string, platform = process.platform): 
 			`payload version ${manifest.version} differs from catalog version ${entry.version}`,
 		);
 	}
-	const extensions = manifest.omp?.extensions ?? [];
-	for (const extension of EXTENSIONS) {
-		if (!extensions.includes(extension)) findings.push(`extension entry missing: ${extension}`);
-		if (!existsSync(join(payload, extension)))
-			findings.push(`extension module missing: ${extension}`);
+	const paths = walk(payload);
+	const extensions = manifest.omp?.extensions;
+	if (!Array.isArray(extensions) || extensions.some(path => typeof path !== "string")) {
+		findings.push("payload omp.extensions must list extension module paths");
+	} else {
+		const declared = new Set(extensions);
+		for (const extension of declared) {
+			const path = join(payload, extension);
+			if (
+				!extension.startsWith("./extensions/") ||
+				!paths.includes(extension.slice(2)) ||
+				!statSync(path).isFile()
+			)
+				findings.push(`extension module missing: ${extension}`);
+		}
+		for (const path of paths) {
+			if (path.startsWith("extensions/") && path.endsWith(".ts") && !declared.has(`./${path}`))
+				findings.push(`extension entry missing: ./${path}`);
+		}
 	}
 	for (const skill of SKILLS) {
 		if (!existsSync(join(payload, "skills", skill, "SKILL.md")))
@@ -210,17 +208,25 @@ export function validateReleaseTree(root: string, platform = process.platform): 
 		findings.push(`LSP config is unreadable: ${reason(error)}`);
 	}
 	try {
-		const mcp = readJson(join(payload, MCP_CONFIG)) as { mcpServers?: Record<string, unknown> };
-		for (const [server, files] of Object.entries(MCP_SERVERS)) {
-			if (!mcp.mcpServers?.[server]) findings.push(`MCP server not declared: ${server}`);
-			for (const file of files) {
-				if (!existsSync(join(payload, file))) findings.push(`MCP server file missing: ${file}`);
+		const mcp = readJson(join(payload, MCP_CONFIG)) as {
+			mcpServers?: Record<string, { args?: string[] }>;
+		};
+		if (!mcp.mcpServers?.mail) findings.push("MCP server not declared: mail");
+		for (const server of Object.values(mcp.mcpServers ?? {})) {
+			for (const arg of server.args ?? []) {
+				const file = /^\$\{CLAUDE_PLUGIN_ROOT\}\/(.+)$/.exec(arg)?.[1];
+				if (!file) continue;
+				const path = join(payload, file);
+				if (!existsSync(path) || !statSync(path).isFile())
+					findings.push(`MCP server file missing: ${file}`);
 			}
 		}
+		if (!existsSync(join(payload, "mail/outlook.ps1")))
+			findings.push("MCP server file missing: mail/outlook.ps1");
 	} catch (error) {
 		findings.push(`MCP config is unreadable: ${reason(error)}`);
 	}
-	for (const path of walk(payload)) {
+	for (const path of paths) {
 		const name = path.split("/").at(-1) as string;
 		if (DEVELOPMENT_ENTRIES[name] || name.endsWith(".test.ts") || name.startsWith("test_")) {
 			findings.push(`development file inside the payload: ${PAYLOAD}/${path}`);

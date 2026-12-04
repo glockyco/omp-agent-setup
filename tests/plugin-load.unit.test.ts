@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -48,36 +48,7 @@ describe("packaged plugin", () => {
 		expect(commands).toEqual([]);
 	});
 
-	test("contains exactly the selected skills, rules, and LSP overrides", async () => {
-		const skills = readdirSync(join(pluginRoot, "skills")).filter(
-			skill => skill !== "openspec" && !skill.startsWith("openspec-"),
-		);
-		expect(skills.sort()).toEqual([
-			"commit-policy",
-			"compare-options",
-			"finances",
-			"notes",
-			"persona-trials",
-			"research-evidence",
-			"research-paper-writing",
-			"tern",
-			"weekly-review",
-		]);
-		for (const relative of [
-			"SKILL.md",
-			"references/introduction.md",
-			"references/examples/index.md",
-		]) {
-			expect(existsSync(join(pluginRoot, "skills", "research-paper-writing", relative))).toBe(true);
-		}
-		expect(readdirSync(join(pluginRoot, "rules")).sort()).toEqual([
-			"compare-options.md",
-			"documentation.md",
-			"mail.md",
-			"personal-policy.md",
-			"plain-prose.md",
-			"project-handoff.md",
-		]);
+	test("includes the selected LSP overrides", async () => {
 		const lsp = await Bun.file(join(pluginRoot, "lsp", "lsp.json")).json();
 		expect(Object.keys(lsp.servers).sort()).toEqual([
 			"markdown-oxide",

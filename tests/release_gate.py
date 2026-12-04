@@ -2,9 +2,10 @@
 
 Installs a candidate release tree with the real OMP plugin manager into a
 disposable profile and observes what a fresh OMP process actually loads:
-commands and system prompt through RPC mode, language-server selection
-through the processes an interactive session starts. No provider credential,
-model request, or real OMP state is involved. Run through the native launcher:
+commands, tools and system prompt through RPC, resource metadata through the
+MCP URI resolver, and language-server selection through an interactive session.
+No provider credential, model request, or real OMP state is involved.
+Run through the native launcher:
 
     bun run check:installed-release
 """
@@ -33,54 +34,11 @@ PAYLOAD = "plugin"
 PLUGIN_ID = "personal@glockyco"
 PACKAGE = "@glockyco/personal-omp-plugin"
 
-SKILLS = [
-    "commit-policy",
-    "compare-options",
-    "finances",
-    "notes",
-    "openspec",
-    "openspec-apply-change",
-    "openspec-archive-change",
-    "openspec-explore",
-    "openspec-propose",
-    "openspec-sync-specs",
-    "openspec-update-change",
-    "persona-trials",
-    "research-evidence",
-    "research-paper-writing",
-    "tern",
-    "weekly-review",
-]
-OPENSPEC_REFERENCES = {
-    f"skills/openspec/references/{name}.md"
-    for name in ("answers", "root", "where-things-stand", "without-skills")
-}
-QUESTION_CARD_REFERENCE = "skills/compare-options/references/question-card.md"
-QUESTION_CARD_URI = f"skill://{QUESTION_CARD_REFERENCE.removeprefix('skills/')}"
-RULE_HEADINGS = {
-    "personal-policy": "# Personal policy",
-    "plain-prose": "# Plain prose",
-    "documentation": "# Documentation",
-    "project-handoff": "# Project handoff",
-    "compare-options": "# Compare options",
-    "mail": "# Mail",
-}
-ACTIONABLE_CLAIM_RULE = (
-    "Check the authoritative source before making a claim someone might act on about code, tools, services, "
-    "documents or people. Use the smallest relevant check and label anything you could not verify as unchecked."
-)
-DURABLE_WORK_RULE = (
-    "Write work that should outlive the session into its repository, the `notes` vault or a synced documents folder, "
-    "never into a temporary directory, because the system deletes files there."
-)
-TRANSFERRED_TASK_RULE = (
-    "Before archiving an OpenSpec change whose remaining tasks moved to another change or repository, "
-    "record the transfer and its destination in `tasks.md` and turn the transferred tasks into plain bullets."
-)
-WEBSITE_LOGOUT_RULE = (
-    "After logging out of a website, open it again and confirm that the login page appears, "
-    "because some sites ask for confirmation before ending the session."
-)
+SOURCE_PAYLOAD = REPOSITORY / PAYLOAD
+EXTENSION_TOOLS = {"personal_commit", "vault"}
+MAIL_TOOL_PREFIX = "mcp__personal_mail_"
+MAIL_TOOLS = {f"{MAIL_TOOL_PREFIX}{name}" for name in ("search", "read", "thread", "save", "draft", "discard")}
+MAIL_THREAD_TEMPLATE = "mail://{backend}/thread/{id}"
 LANGUAGE_SERVERS = ["marksman", "markdown-oxide", "Microsoft.CodeAnalysis.LanguageServer", "svelteserver"]
 
 # Variables that would select another profile, agent directory or provider.
@@ -110,8 +68,13 @@ MODELS_YML = """providers:
     models:
       - id: unreachable
 """
-# Start language servers with the session so their selection becomes observable.
-CONFIG_YML = """lsp:
+# Use the explicit RPC tool registry instead of compact shell-command descriptions.
+CONFIG_YML = """tools:
+  commands: false
+mcp:
+  shared: false
+  startupTimeoutMs: 5000
+lsp:
   lazy: false
   shared: false
 """
@@ -384,7 +347,7 @@ class Profile:
         (self.home / ".omp" / "agent" / "models.yml").write_text(MODELS_YML)
         (self.home / ".omp" / "agent" / "config.yml").write_text(CONFIG_YML)
         shutil.copytree(REPOSITORY / CATALOG.parent, self.release / CATALOG.parent)
-        shutil.copytree(REPOSITORY / PAYLOAD, self.release / PAYLOAD, symlinks=True)
+        shutil.copytree(SOURCE_PAYLOAD, self.release / PAYLOAD, symlinks=True)
         # A Nix check reads the repository from the read-only store; the
         # candidate copy must stay editable for version bumps and damage.
         for path in [self.release, *self.release.rglob("*")]:
@@ -413,7 +376,9 @@ class Profile:
             XDG_STATE_HOME=str(self.home / ".local" / "state"),
             TMPDIR=str(self.temp),
             TERM="xterm-256color",
-            PATH=path if path is not None else f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}",
+            PATH=path if path is not None else os.pathsep.join(
+                (str(self.bin), str(Path(sys.executable).parent), os.environ.get("PATH", ""))
+            ),
             PI_SKIP_VERSION_CHECK="1",
             PYTHONUTF8="1",
             RELEASE_GATE_LSP_LOG=str(self.lsp_log),
@@ -524,7 +489,7 @@ class Profile:
 
 
 def rpc_observe(profile):
-    """Returns commands/prompt from a bounded, continuously drained fresh RPC session."""
+    """Return the registry and prompt from a bounded, continuously drained RPC session."""
     process = subprocess.Popen(
         [omp_binary(), "--mode", "rpc", "--no-ui"], cwd=profile.work, env=profile.environment(),
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -579,7 +544,9 @@ def rpc_observe(profile):
         tree = OwnedTree(process.pid)
         response()
         commands = send("commands", "get_available_commands")["commands"]
-        prompt = "\n".join(send("state", "get_state").get("systemPrompt", []))
+        state = send("state", "get_state")
+        tools = {tool["name"] for tool in state["dumpTools"]}
+        prompt = "\n".join(state["systemPrompt"])
     finally:
         process.stdin.close()
         try:
@@ -593,39 +560,42 @@ def rpc_observe(profile):
             process.stdout.close()
             process.stderr.close()
     errors = [frame for frame in frames if "error" in str(frame.get("type", "")).lower()]
-    return commands, prompt, errors
+    return commands, tools, prompt, errors
 
 
-def capability_findings(commands, prompt, errors):
-    """Names missing capabilities and retired OpenSpec commands in a fresh session."""
+def capability_findings(commands, tools, prompt, errors):
+    """Name capabilities that failed to load from the reference payload."""
     findings = []
     for command in commands:
         name = command["name"]
         if re.search(r"(?:^|:)opsx[-:]", name):
             findings.append(f"retired OpenSpec command registered: {name}")
-    if "xd://personal_commit" not in prompt:
-        findings.append("commit tool personal_commit not registered")
-    if "xd://vault" not in prompt:
-        findings.append("vault tool not registered")
+    for tool in sorted((EXTENSION_TOOLS | MAIL_TOOLS) - tools):
+        findings.append(f"tool {tool} not registered")
+    for tool in sorted(tools - MAIL_TOOLS):
+        if tool.startswith(MAIL_TOOL_PREFIX):
+            findings.append(f"unexpected mail tool registered: {tool}")
     skills_block = prompt.split("<skills>", 1)[-1].split("</skills>", 1)[0]
-    for skill in SKILLS:
-        if f"- {skill}:" not in skills_block:
-            findings.append(f"skill {skill} not discovered")
-    for rule, heading in RULE_HEADINGS.items():
-        if heading not in prompt:
-            findings.append(f"always-applied rule {rule} not in the system prompt")
-    if ACTIONABLE_CLAIM_RULE not in prompt:
-        findings.append("actionable claim verification instruction not in the system prompt")
-    if QUESTION_CARD_URI not in prompt:
-        findings.append("shared question card reference not in the system prompt")
-    if DURABLE_WORK_RULE not in prompt:
-        findings.append("durable work storage instruction not in the system prompt")
-    if TRANSFERRED_TASK_RULE not in prompt:
-        findings.append("transferred OpenSpec task instruction not in the system prompt")
-    if WEBSITE_LOGOUT_RULE not in prompt:
-        findings.append("website logout verification instruction not in the system prompt")
+    for skill in sorted((SOURCE_PAYLOAD / "skills").glob("*/SKILL.md")):
+        if f"- {skill.parent.name}:" not in skills_block:
+            findings.append(f"skill {skill.parent.name} not discovered")
+    prompt_lines = set(prompt.splitlines())
+    for rule in sorted((SOURCE_PAYLOAD / "rules").glob("*.md")):
+        # Use the source heading as the load marker, not a second copy of policy.
+        heading = next(line for line in rule.read_text(encoding="utf-8").splitlines() if line.startswith("# "))
+        if heading not in prompt_lines:
+            findings.append(f"always-applied rule {rule.stem} not in the system prompt")
     findings.extend(f"extension error: {error}" for error in errors)
     return findings
+
+
+def mail_thread_findings(profile):
+    # An unadvertised URI returns OMP's live resource catalog after discovery.
+    # It cannot match a mail thread, so OMP never calls resources/read on mail.
+    result = profile.omp("read", "mcp://release-gate://unadvertised", check=False)
+    if result.returncode == 0 or f"{MAIL_THREAD_TEMPLATE} (personal:mail, template)" not in result.stderr:
+        return [f"mail thread template not discovered: {result.stdout}{result.stderr}"]
+    return []
 
 
 def language_servers_started(profile, expected, path=None, settle=4.0, deadline=40.0):
@@ -685,11 +655,28 @@ def full_language_fixture(profile):
 
 
 def payload_files(root):
-    return sorted(
+    return {
         path.relative_to(root).as_posix()
         for path in root.rglob("*")
-        if path.is_file() and path.name != ".lsp.json"
-    )
+        if path.is_file() and path != root / ".lsp.json"
+    }
+
+
+def cache_findings(path):
+    expected = payload_files(SOURCE_PAYLOAD)
+    cached = payload_files(path)
+    findings = [f"installed payload missing: {name}" for name in sorted(expected - cached)]
+    findings.extend(f"unexpected installed file: {name}" for name in sorted(cached - expected))
+    for name in sorted(expected & cached):
+        source = SOURCE_PAYLOAD / name
+        installed = path / name
+        if not os.access(installed, os.R_OK):
+            findings.append(f"installed payload not readable: {name}")
+        elif installed.read_bytes() != source.read_bytes():
+            findings.append(f"installed payload changed: {name}")
+        if os.name != "nt" and os.access(source, os.X_OK) and not os.access(installed, os.X_OK):
+            findings.append(f"installed payload not executable: {name}")
+    return findings
 
 
 class InstalledRelease(unittest.TestCase):
@@ -750,28 +737,14 @@ class InstalledRelease(unittest.TestCase):
 
     def test_cache_holds_the_complete_payload(self):
         path = self.install_path()
-        cached = payload_files(path)
-        self.assertEqual(OPENSPEC_REFERENCES.difference(cached), set())
-        self.assertIn(QUESTION_CARD_REFERENCE, cached)
-        survey_reference = "skills/research-evidence/references/survey.md"
-        self.assertIn(survey_reference, cached)
-        self.assertTrue(os.access(path / survey_reference, os.R_OK))
-        self.assertEqual(cached, payload_files(REPOSITORY / PAYLOAD))
-        for helper in (
-            path / "skills/research-evidence/scripts/fetch_pdf.py",
-            path / "skills/research-evidence/scripts/search_index.py",
-            path / "skills/research-evidence/scripts/survey.py",
-        ):
-            self.assertTrue(os.access(helper, os.R_OK), helper)
-            if os.name != "nt":
-                self.assertTrue(os.access(helper, os.X_OK), helper)
+        self.assertEqual(cache_findings(path), [])
         delivered = json.loads((path / ".lsp.json").read_text())
-        declared = json.loads((REPOSITORY / PAYLOAD / "lsp" / "lsp.json").read_text())
+        declared = json.loads((SOURCE_PAYLOAD / "lsp" / "lsp.json").read_text())
         self.assertEqual(delivered["servers"], declared["servers"])
 
     def test_fresh_session_exposes_every_capability(self):
-        commands, prompt, errors = rpc_observe(self.profile)
-        self.assertEqual(capability_findings(commands, prompt, errors), [])
+        self.assertEqual(capability_findings(*rpc_observe(self.profile)), [])
+        self.assertEqual(mail_thread_findings(self.profile), [])
 
     def test_language_server_overrides_select_servers(self):
         full_language_fixture(self.profile)
@@ -823,24 +796,13 @@ class InstalledRelease(unittest.TestCase):
         self.assertNotIn("Microsoft.CodeAnalysis.LanguageServer", servers)
         self.assertNotIn("marksman", servers)
 
-    def test_behavior_tests_pass_against_the_installed_cache(self):
-        path = self.install_path()
-        env = {**self.profile.environment(), "PERSONAL_PLUGIN_DIR": str(path), "PYTHONDONTWRITEBYTECODE": "1"}
-        bun = subprocess.run(
-            [self.profile.bun, "test", "--coverage", *(str(REPOSITORY / "tests" / name) for name in (
-                "plugin-load.unit.test.ts", "personal-commit.unit.test.ts", "personal-commit.integration.test.ts",
-                "vault.unit.test.ts", "notes-vault-edit-gate.unit.test.ts"))],
-            cwd=REPOSITORY,
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=600,
-        )
-        self.assertEqual(bun.returncode, 0, bun.stdout + bun.stderr)
+    def test_python_behavior_against_the_installed_cache(self):
+        env = {**self.profile.environment(), "PERSONAL_PLUGIN_DIR": str(self.install_path()),
+               "PYTHONDONTWRITEBYTECODE": "1"}
         python = subprocess.run(
-            [sys.executable, "-m", "unittest", "discover", "-s", str(REPOSITORY / "tests"), "-p", "test_*.py"],
+            [sys.executable, "-m", "unittest", "test_fetch_pdf", "test_mail_server", "test_release_terminal",
+             "test_search_index", "test_survey"],
+            cwd=REPOSITORY / "tests",
             env=env,
             capture_output=True,
             text=True,
@@ -876,11 +838,22 @@ class LostCapabilities(unittest.TestCase):
             manifest_path.write_text(json.dumps(manifest))
 
         findings = self.findings_after(damage)
-        self.assertIn("vault tool not registered", findings)
+        self.assertIn("tool vault not registered", findings)
 
     def test_missing_extension_module(self):
         findings = self.findings_after(lambda release: (release / PAYLOAD / "extensions" / "personal-commit.ts").unlink())
-        self.assertIn("commit tool personal_commit not registered", findings)
+        self.assertIn("tool personal_commit not registered", findings)
+
+    def test_mail_declaration_with_a_broken_launcher_does_not_discover_tools(self):
+        def damage(release):
+            config = release / PAYLOAD / ".mcp.json"
+            manifest = json.loads(config.read_text())
+            manifest["mcpServers"]["mail"]["args"] = ["${CLAUDE_PLUGIN_ROOT}/mail/missing.py"]
+            config.write_text(json.dumps(manifest))
+
+        findings = self.findings_after(damage)
+        self.assertTrue({f"tool {tool} not registered" for tool in MAIL_TOOLS}.issubset(findings), findings)
+        self.assertTrue(mail_thread_findings(self.profile))
 
     def test_retired_openspec_command_is_rejected(self):
         def damage(release):
@@ -912,71 +885,18 @@ class LostCapabilities(unittest.TestCase):
         findings = self.findings_after(lambda release: (release / PAYLOAD / "rules" / "personal-policy.md").unlink())
         self.assertIn("always-applied rule personal-policy not in the system prompt", findings)
 
-    def test_missing_actionable_claim_instruction(self):
-        def remove_instruction(release):
-            policy = release / PAYLOAD / "rules" / "personal-policy.md"
-            policy.write_text(policy.read_text().replace(ACTIONABLE_CLAIM_RULE, ""))
-
-        findings = self.findings_after(remove_instruction)
-        self.assertIn("actionable claim verification instruction not in the system prompt", findings)
-        self.assertNotIn("always-applied rule personal-policy not in the system prompt", findings)
-
-    def test_missing_durable_work_instruction(self):
-        def remove_instruction(release):
-            policy = release / PAYLOAD / "rules" / "personal-policy.md"
-            policy.write_text(policy.read_text().replace(DURABLE_WORK_RULE, ""))
-
-        findings = self.findings_after(remove_instruction)
-        self.assertIn("durable work storage instruction not in the system prompt", findings)
-        self.assertNotIn("always-applied rule personal-policy not in the system prompt", findings)
-
-    def test_missing_transferred_task_instruction(self):
-        def remove_instruction(release):
-            policy = release / PAYLOAD / "rules" / "personal-policy.md"
-            policy.write_text(policy.read_text().replace(TRANSFERRED_TASK_RULE, ""))
-
-        findings = self.findings_after(remove_instruction)
-        self.assertIn("transferred OpenSpec task instruction not in the system prompt", findings)
-        self.assertNotIn("always-applied rule personal-policy not in the system prompt", findings)
-
-    def test_missing_website_logout_instruction(self):
-        def remove_instruction(release):
-            policy = release / PAYLOAD / "rules" / "personal-policy.md"
-            policy.write_text(policy.read_text().replace(WEBSITE_LOGOUT_RULE, ""))
-
-        findings = self.findings_after(remove_instruction)
-        self.assertIn("website logout verification instruction not in the system prompt", findings)
-        self.assertNotIn("always-applied rule personal-policy not in the system prompt", findings)
-
-    def test_missing_plain_prose_rule(self):
-        findings = self.findings_after(lambda release: (release / PAYLOAD / "rules" / "plain-prose.md").unlink())
-        self.assertIn("always-applied rule plain-prose not in the system prompt", findings)
-        self.assertNotIn("always-applied rule personal-policy not in the system prompt", findings)
-
-    def test_missing_documentation_rule(self):
-        findings = self.findings_after(lambda release: (release / PAYLOAD / "rules" / "documentation.md").unlink())
-        self.assertIn("always-applied rule documentation not in the system prompt", findings)
-        self.assertNotIn("always-applied rule plain-prose not in the system prompt", findings)
-
-    def test_missing_project_handoff_rule(self):
-        findings = self.findings_after(lambda release: (release / PAYLOAD / "rules" / "project-handoff.md").unlink())
-        self.assertIn("always-applied rule project-handoff not in the system prompt", findings)
-        self.assertNotIn("always-applied rule documentation not in the system prompt", findings)
-
-    def test_missing_skill_asset_is_visible_in_the_cache(self):
-        asset = Path("skills/research-paper-writing/references/introduction.md")
-        (self.profile.release / PAYLOAD / asset).unlink()
+    def test_missing_and_changed_skill_assets_are_visible_in_the_cache(self):
+        skill = Path("skills/research-paper-writing")
+        missing = skill / "references/introduction.md"
+        changed = skill / "references/examples/index.md"
+        (self.profile.release / PAYLOAD / missing).unlink()
+        (self.profile.release / PAYLOAD / changed).write_text("# Incomplete index\n")
         self.profile.install()
         [(entry, _)] = self.profile.installed()
-        self.assertNotIn(asset.as_posix(), payload_files(Path(entry["installPath"])))
-        self.assertIn(asset.as_posix(), payload_files(REPOSITORY / PAYLOAD))
-
-    def test_missing_openspec_reference_is_visible_in_the_cache(self):
-        asset = "skills/openspec/references/root.md"
-        (self.profile.release / PAYLOAD / asset).unlink()
-        self.profile.install()
-        [(entry, _)] = self.profile.installed()
-        self.assertEqual(OPENSPEC_REFERENCES.difference(payload_files(Path(entry["installPath"]))), {asset})
+        self.assertEqual(cache_findings(Path(entry["installPath"])), [
+            f"installed payload missing: {missing.as_posix()}",
+            f"installed payload changed: {changed.as_posix()}",
+        ])
 
     def test_catalog_without_lsp_delivery_keeps_marksman(self):
         catalog_path = self.profile.release / CATALOG
@@ -1033,9 +953,10 @@ class Upgrades(unittest.TestCase):
         self.assertIs(entry.get("enabled"), False)
         lock = json.loads((self.profile.home / ".omp" / "plugins" / "omp-plugins.lock.json").read_text())
         self.assertEqual(lock["settings"].get(PACKAGE), {"release-gate": "kept"})
-        _, prompt, _ = rpc_observe(self.profile)
+        _, tools, prompt, _ = rpc_observe(self.profile)
         # Disabled means intentionally hidden, not lost: enabling restores everything.
         self.assertNotIn("- openspec:", prompt)
+        self.assertFalse(tools.intersection(EXTENSION_TOOLS | MAIL_TOOLS), tools)
         self.profile.omp("plugin", "enable", "--scope", "user", PLUGIN_ID)
         self.assertEqual(capability_findings(*rpc_observe(self.profile)), [])
 

@@ -7,7 +7,9 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -103,6 +105,17 @@ test("real native generation/check preserves all checkout bytes and non-OpenSpec
 	expect(sync).toMatch(/validation fails[^\n]+stop/);
 	for (const [path, content] of mirrors)
 		expect(readFileSync(join(root, path), "utf8")).toBe(content);
+	const retained = join(skillRoot, "openspec/SKILL.md");
+	const unchanged = new Date("2020-01-01T00:00:00Z");
+	utimesSync(retained, unchanged, unchanged);
+	const reference = join(skillRoot, rootGuide);
+	const correctReference = readFileSync(reference, "utf8");
+	writeFileSync(reference, "stale generated reference\n");
+	put(root, "plugin/skills/openspec-obsolete/SKILL.md", "obsolete skill");
+	expect(await openspecAdapters(root, "sync", ["node", cli])).toEqual([]);
+	expect(statSync(retained).mtimeMs).toBe(unchanged.getTime());
+	expect(readFileSync(reference, "utf8")).toBe(correctReference);
+	expect(existsSync(join(skillRoot, "openspec-obsolete"))).toBe(false);
 	async function git(args: string[]): Promise<string> {
 		const child = Bun.spawn(["git", ...args], { cwd: root, stdout: "pipe", stderr: "inherit" });
 		const output = await new Response(child.stdout).text();
@@ -429,7 +442,9 @@ test("local gate separates expensive CI checks and stops on a local failure", as
 		"check:openspec",
 	];
 	const complete = [
-		...local.map(name => (name === "check:test:unit" ? "check:test" : name)),
+		...local
+			.filter(name => name !== "check:openspec")
+			.map(name => (name === "check:test:unit" ? "check:test" : name)),
 		"check:audit",
 		"check:installed-release",
 	];

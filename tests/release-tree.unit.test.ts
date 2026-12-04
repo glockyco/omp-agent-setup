@@ -128,16 +128,6 @@ describe("release tree", () => {
 			/unexpected commands directory/,
 		],
 		[
-			"missing OpenSpec router",
-			(root: string) => rmSync(join(root, PAYLOAD, "skills", "openspec", "SKILL.md")),
-			/skill missing: openspec/,
-		],
-		[
-			"missing router reference",
-			(root: string) => rmSync(join(root, PAYLOAD, "skills", "openspec", "references", "root.md")),
-			/skill asset missing: skills\/openspec\/references\/root.md/,
-		],
-		[
 			"missing survey reference",
 			(root: string) =>
 				rmSync(join(root, PAYLOAD, "skills", "research-evidence", "references", "survey.md")),
@@ -182,9 +172,14 @@ describe("release tree", () => {
 			/rule missing: rules\/project-handoff\.md/,
 		],
 		[
-			"missing mail server",
+			"missing Outlook adapter",
 			(root: string) => rmSync(join(root, PAYLOAD, "mail", "outlook.ps1")),
 			/MCP server file missing: mail\/outlook\.ps1/,
+		],
+		[
+			"missing declared mail launcher",
+			(root: string) => rmSync(join(root, PAYLOAD, "mail", "server.py")),
+			/MCP server file missing: mail\/server\.py/,
 		],
 		[
 			"undeclared mail server",
