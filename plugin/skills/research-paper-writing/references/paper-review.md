@@ -1,4 +1,4 @@
-# Paper Review (Paper Rview)
+# Paper Review
 
 ## Goal
 
@@ -33,10 +33,9 @@ If a claim is not supported, either add evidence or weaken/remove the claim.
 | 4. Incomplete evaluation     | 4.1 Missing ablation studies.<br />4.2 Missing important baselines or important evaluation metrics.<br /> 4.3 Datasets are too simple to prove the method truly works.                                                                                                                    |
 | 5. Problematic method design | 5.1 Experimental setting is unrealistic.<br />5.2 Method has technical flaws and appears unreasonable.<br />5.3 Method is not robust and needs per-scenario hyperparameter tuning. <br /> 5.4 New design introduces stronger limitations than its benefits, leading to negative net value. |
 
-## End-of-Paper Self-Review Question List
+## Pre-submission Self-Review Questions
 
-Add this checklist near the end of the draft while revising.
-Use each question to trigger concrete edits before submission.
+Use these questions to guide concrete edits before submission. Answer them in chat or the change record, not in the manuscript.
 
 ### 1. Contribution
 
@@ -83,4 +82,4 @@ Use each question to trigger concrete edits before submission.
 2. Answer every question above with explicit evidence from the paper.
 3. Mark each item as `pass`, `needs revision`, or `needs new experiment`.
 4. Revise claims, writing, experiments, or method scope accordingly.
-5. Repeat until no major rejection risk remains.
+5. Report any remaining major risks outside the manuscript.

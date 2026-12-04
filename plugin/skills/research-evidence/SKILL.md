@@ -1,6 +1,6 @@
 ---
 name: research-evidence
-description: Find, screen, acquire, read, verify, characterize, and register computer-science and adjacent technical evidence. Use for an overview of a topic, the state of the art, prior art, whether an idea has been studied, related work, a citation, paper PDFs, citation graphs, evidence for technical claims, DOI verification, and BibTeX additions or cleanup.
+description: Discover and verify computer-science and adjacent technical evidence. Use for literature searches and surveys, prior art, paper acquisition and reading, claim verification against sources, citation graphs, DOI verification, or bibliography metadata.
 ---
 
 # Research and evidence
@@ -17,7 +17,7 @@ Never fabricate metadata. Never characterize a paper without reading the relevan
 
 For topic coverage, including state of the art, prior art, novelty and publication volume, read `skill://research-evidence/references/survey.md` and run the survey before reading or reporting on the results. For individual works, use the evidence workflow below without loading the survey reference.
 
-When a step is blocked by something the person can remove, such as a vault approval, a missing key, a login or a host setting, stop that step and ask for exactly that. Never continue on a weaker source, a weaker copy or a search with less reach instead, because the result then looks complete when it is not.
+When a required prerequisite is missing, stop the affected step and ask for the specific fix if it needs the person. Continue independent work and use only alternatives that meet the same evidence standard or were agreed in advance. Do not silently drop a required channel or substitute a weaker source. For survey channels, follow the survey reference.
 
 ## 1. Search
 
@@ -59,7 +59,7 @@ Do not request these hosts with `read`, `curl` or a script. They answer with an 
 
 The browser relay drives the person's own browser, which is signed in to the institution's subscriptions. It reaches the published version on the hosts above when no scripted route does. Open the page in eval with `browser.open({ app: "relay", url: "https://doi.org/<doi>" })`, read the article there or download its PDF, and close the tab afterwards.
 
-Use the relay when a work is reachable only on a refusing host, when the helper reports `MANUSCRIPT` or `FAIL` for a work that has a published version, and when the helper cannot run because the host configuration is missing. If the relay is not connected or the page still shows a paywall, ask the person for the file.
+Use the relay when a work is reachable only on a refusing host, or when the helper reports `MANUSCRIPT` or exits with status 1 for a work with a published version. If the relay is not connected or the page still shows a paywall, ask the person for the file.
 
 ## 2. Screen
 
@@ -97,18 +97,18 @@ Use the actual resolved interpreter and script paths, not the example paths.
 Python is an acquisition prerequisite supplied by the host. Plugin discovery does not require or install it.
 The helper uses only the Python standard library and does not depend on a patched shebang or Windows executable mode bits.
 Unix release assets retain their executable bits.
-Take `UNPAYWALL_EMAIL` from the host environment only. If it is unset, do not set it in the command: stop and report the missing host configuration.
+For DOI acquisition, take `UNPAYWALL_EMAIL` from the host environment only. If missing, stop that acquisition and ask for the host configuration. Do not set it in the command. For a genuine arXiv-only preprint, pass `--arxiv <id>` without `--doi`. This path needs no Unpaywall email. Do not omit a known DOI to bypass its lookup.
 
 The helper prints one of four results:
 
 - `OK` with exit status 0: the file is saved and is the published version or a genuine preprint.
 - `MANUSCRIPT` with exit status 3: the file is saved, but the DOI names a published work and only a repository or arXiv copy was found. Ask the person before citing from it. They may provide the published version.
 - `FAIL` with exit status 1: no source had the file. The message names the sources tried.
-- `FAIL` with exit status 2: the helper could not start, because the address is missing or the open-access lookup failed. It tried no source. Fix the cause or run it again.
+- `FAIL` with exit status 2: the Unpaywall identity is missing or the lookup failed. It tried no PDF source. Resolve the cause before retrying instead of falling back to another source.
 
 Sci-Hub returns an HTML viewer. The helper extracts `citation_pdf_url` or an embedded PDF URL, resolves relative paths, and accepts bytes only when they start with `%PDF-`.
 
-If automated acquisition fails, report the attempted source classes. Obtain an authorized author or institutional copy manually. Do not disguise HTML as a PDF.
+If the helper exits with status 1, report the attempted source classes. If the relay does not provide the published version or does not apply, obtain an authorized author or institutional copy manually. Do not disguise HTML as a PDF.
 
 ## 4. Read
 

@@ -242,12 +242,14 @@ def main(
         return EXIT_CONFIGURATION
 
     if not data or not source:
-        attempted = "publisher OA, Sci-Hub, repository OA"
+        attempted = []
+        if args.doi:
+            attempted.extend(("publisher OA", "Sci-Hub", "repository OA"))
         if args.arxiv:
-            attempted += ", arXiv"
+            attempted.append("arXiv")
         print(
             "FAIL {}: no PDF via {}. Obtain an author or institutional copy and save it to {}.".format(
-                args.key, attempted, output
+                args.key, ", ".join(attempted), output
             ),
             file=sys.stderr,
         )

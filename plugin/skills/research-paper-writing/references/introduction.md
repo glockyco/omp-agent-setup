@@ -1,5 +1,16 @@
 # Introduction Writing Guide
 
+## Contents
+
+- [Logic map](#introduction-logic-map)
+- [Plan the argument](#how-to-think-about-introduction-backward-first-then-forward)
+- [Section skeleton](#section-skeleton)
+- [Task and application](#part-a-introduce-task-and-application)
+- [Technical challenge](#part-b-introduce-technical-challenge-for-previous-methods-very-important)
+- [Method pipeline](#part-c-introduce-our-pipeline-for-solving-the-challenge)
+- [Examples](examples/introduction-examples.md)
+- [Quality checklist](#quick-quality-checklist)
+
 ## Goal
 
 Write a strong introduction in three steps:
@@ -385,19 +396,7 @@ Local cite:
 
 ## Example Bank
 
-1. `references/examples/introduction-examples.md`
-2. `references/examples/introduction/version-1-task-then-application.md`
-3. `references/examples/introduction/version-2-application-first.md`
-4. `references/examples/introduction/version-3-general-to-specific-setting.md`
-5. `references/examples/introduction/version-4-open-with-challenge.md`
-6. `references/examples/introduction/technical-challenge-version-1-existing-task.md`
-7. `references/examples/introduction/technical-challenge-version-2-existing-task-insight-backed-by-traditional.md`
-8. `references/examples/introduction/technical-challenge-version-3-novel-task.md`
-9. `references/examples/introduction/pipeline-version-1-one-contribution-multi-advantages.md`
-10. `references/examples/introduction/pipeline-version-2-two-contributions.md`
-11. `references/examples/introduction/pipeline-version-3-new-module-on-existing-pipeline.md`
-12. `references/examples/introduction/pipeline-version-4-observation-driven.md`
-13. `references/examples/introduction/pipeline-not-recommended-abstract-only.md`
+Use the [Introduction examples](examples/introduction-examples.md) for worked openings, technical challenges and pipeline descriptions.
 
 ## Quick Quality Checklist
 
