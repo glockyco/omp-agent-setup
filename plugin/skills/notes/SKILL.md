@@ -5,21 +5,20 @@ description: Read, search or change the Obsidian vault `notes`. Use for its item
 
 # Notes
 
-The `notes` vault holds work and personal notes. `Conventions.md` in the vault defines folders, names, properties, tasks and editing. Read it before changing the vault, and follow it where it differs from this skill.
+Read the vault's `Conventions.md` before changing notes. For this vault, its conventions and this skill's access, edit and backup rules take precedence over the generic Obsidian skills. Use those skills for command syntax and file formats.
 
 ## Reach the vault
 
-- While Obsidian runs, `vault://notes/<path>` reads and writes notes from any session, and `?op=` queries search, list tasks, backlinks, properties and unresolved links, and query bases.
-- For Workbench models, use the [Workbench API declaration](https://github.com/glockyco/obsidian-workbench/blob/main/src/main.ts#L205). For example, run `obsidian vault=notes eval code="app.plugins.plugins['glockyco-workbench'].api.review().then(model => JSON.stringify(model))"` while Obsidian is running.
+- Use `vault://notes/<path>` for direct note access. For `?op=` queries, use the operation reference for the running OMP version when available. If a query fails or is unsupported, use the Obsidian CLI rather than treating the failure as an empty result.
+- For Workbench models and commands, see [Workbench's agent guide](https://github.com/glockyco/obsidian-workbench/blob/main/README.md#agents).
 - Resolve the local root from the Obsidian vault registry by the vault name `notes`, preferring the open match, then the most recent. If unavailable, use `~/src/github.com/glockyco/notes` on Korolev or `~/notes` on the Mac.
-- Use the `obsidian-cli` skill for CLI operations and put `vault=notes` first. Create from the template that `Conventions.md` names, for example `obsidian vault=notes create path="<path>" template="<template>"`. Use Obsidian to move and rename notes so it can update links. Do not move note files directly.
-- Checkboxes in `Templates/` are template content. Leave them out of task lists.
+- Use the `obsidian-cli` skill for CLI operations and put `vault=notes` first to target this vault.
 
 ## Write
 
-Read `skill://notes` in the current session before using `edit` or `write` on this vault. Read it again after a session switch, branch, clear or compaction. The gate does not cover shell commands, Obsidian CLI calls or direct eval filesystem writes. Follow `Conventions.md` on those routes too.
+Complete a `read` of `skill://notes` before submitting the first `edit` or `write` on this vault. Do not send the read and edit together. Read it again after a session switch, branch, clear or compaction. Do not use the shell, CLI or direct filesystem access to bypass the gate.
 
-- Write notes as `Conventions.md` says, and propose a change to it in Plannotator, making it only once approved, never as a side effect of other work.
+- Propose changes to `Conventions.md` in Plannotator and make them only after approval, never as a side effect of other work.
 - Describe plugin behavior in the plugin's own documentation.
 
 ## Back up the vault

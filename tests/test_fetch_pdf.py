@@ -248,6 +248,22 @@ class FetchPdfResultTests(unittest.TestCase):
         self.assertIn("publisher OA, Sci-Hub, repository OA", err)
         self.assertNotIn("lookup failed", err)
 
+    def test_arxiv_only_failure_names_no_doi_sources_and_needs_no_email(self):
+        url = "https://arxiv.org/pdf/2401.00001"
+        getter = FixtureGetter({url: b"<html>not a PDF</html>"})
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "paper.pdf"
+            with (
+                mock.patch.dict(os.environ, {"UNPAYWALL_EMAIL": ""}),
+                contextlib.redirect_stderr(stderr),
+            ):
+                status = fetch_pdf.main(["key", "--arxiv", "2401.00001", "--out", str(output)], getter)
+            self.assertFalse(output.exists())
+        self.assertEqual(status, 1)
+        self.assertEqual([call[0] for call in getter.calls], [url])
+        self.assertIn("no PDF via arXiv.", stderr.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

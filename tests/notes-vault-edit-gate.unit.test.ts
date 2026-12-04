@@ -69,7 +69,10 @@ afterEach(() => rmSync(home, { recursive: true, force: true }));
 describe("notes skill reads", () => {
 	test("blocks before an exact completed read and allows normal validation afterward", async () => {
 		const gate = bind();
-		expect(await gate.call("write", { path: named })).toEqual(refusal);
+		expect(await gate.call("write", { path: named })).toEqual({
+			block: true,
+			reason: expect.stringContaining("have not completed a successful read"),
+		});
 		gate.result();
 		gate.call("read", { path: `${skill}:1-2` });
 		gate.result({ input: { path: `${skill}:1-2` } });
@@ -97,12 +100,12 @@ describe("notes skill reads", () => {
 	});
 
 	test.each([
-		"session_start",
-		"session_switch",
-		"session_branch",
-		"session_clear",
-		"session_compact",
-	])("drops successful and pending reads on %s", async reset => {
+		["session_start", "session start"],
+		["session_switch", "session switch"],
+		["session_branch", "session branch"],
+		["session_clear", "session clear"],
+		["session_compact", "compaction"],
+	])("drops successful and pending reads on %s", async (reset, reason) => {
 		const gate = bind();
 		gate.call("read", { path: skill });
 		gate.reset(reset);
@@ -112,7 +115,13 @@ describe("notes skill reads", () => {
 		gate.result();
 		expect(await gate.call("write", { path: named })).toBeUndefined();
 		gate.reset(reset);
-		expect(await gate.call("edit", { path: named })).toEqual(refusal);
+		expect(await gate.call("edit", { path: named })).toEqual({
+			block: true,
+			reason: expect.stringContaining(`earlier read no longer counts after ${reason}`),
+		});
+		gate.call("read", { path: skill });
+		gate.result();
+		expect(await gate.call("edit", { path: named })).toBeUndefined();
 	});
 
 	test("keeps parent and child permissions independent", async () => {

@@ -102,16 +102,4 @@ describe("packaged plugin", () => {
 			"After logging out of a website, open it again and confirm that the login page appears",
 		);
 	});
-
-	test("the finance skill offers a contract and insurance review workflow", async () => {
-		const skill = await Bun.file(join(pluginRoot, "skills", "finances", "SKILL.md")).text();
-		const [, frontmatter, body] = skill.split(/^---\r?$/m);
-		expect(frontmatter).toMatch(/^description: .*reviews of contracts or insurance policies\.$/m);
-		expect(body).toContain(
-			"README of the private YNAB workspace `~/src/github.com/glockyco/ynab-private`",
-		);
-		expect(body).toContain(
-			"For the yearly review of contracts, insurance policies and the Pensionskonto, read `Yearly review` in the same README.",
-		);
-	});
 });

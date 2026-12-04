@@ -6,7 +6,7 @@ Position your work against the most relevant lines of research, and make your no
 
 ## Workflow
 
-1. List directly competing and recent baseline papers first.
+1. Start with verified papers that compete directly or serve as recent baselines. If the evidence does not establish coverage or support a comparison, use [research-evidence](../../research-evidence/SKILL.md) to resolve it before making the claim.
 2. Group literature by technical topic (not by publication year alone).
 3. For each topic: summarize common paradigm, then key limitation relevant to your challenge.
 4. End each topic by clarifying your distinction.
