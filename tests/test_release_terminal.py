@@ -1,4 +1,5 @@
 """Native terminal/owned-tree failure controls; no OMP or provider is required."""
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,17 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from release_gate import OwnedTree, Profile, Terminal, WindowsProcesses, language_servers_started, stop_spawned_process
+from release_gate import (
+    OwnedTree,
+    Profile,
+    Terminal,
+    WindowsProcesses,
+    language_servers_started,
+    owned_windows_handles,
+    rpc_observe,
+    stop_spawned_process,
+    stop_windows_processes,
+)
 
 
 class TerminalTests(unittest.TestCase):
@@ -203,6 +214,11 @@ class TerminalTests(unittest.TestCase):
                     time.sleep(.05)
                 else:
                     self.fail("native terminal failed to drain the fixture output")
+                if os.name == "nt":
+                    import _winapi
+
+                    child_handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, int(ready.read_text()))
+                    self.addCleanup(_winapi.CloseHandle, child_handle)
                 terminal.tree.remember()
                 exit_root.touch()
                 deadline = time.monotonic() + 10
@@ -218,7 +234,7 @@ class TerminalTests(unittest.TestCase):
             time.sleep(.3)
             self.assertEqual(heartbeat.read_text(), stopped, "orphan descendant still runs")
             if os.name == "nt":
-                self.assertEqual(terminal.tree.survivors(), [])
+                self.assertEqual(_winapi.WaitForSingleObject(child_handle, 0), _winapi.WAIT_OBJECT_0)
                 self.assertTrue(terminal.process.fileobj._closed)
             else:
                 self.assertIsNone(terminal.main)
@@ -316,32 +332,13 @@ class TerminalTests(unittest.TestCase):
                 terminal.close()
         terminal._close_handles.assert_called_once()
 
-    def test_windows_expected_nonforce_refusal_escalates_but_other_failures_are_visible(self):
-        tree = OwnedTree.__new__(OwnedTree)
-        tree.survivors = Mock(return_value=[123])
-        expected = subprocess.CompletedProcess([], 128, "", "This process can only be terminated forcefully (with /F option).")
-        with patch.dict(os.environ, {"SystemRoot": str(Path.cwd())}), patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True), patch("release_gate.subprocess.run", return_value=expected) as run:
-            tree.taskkill(123, False)
-            self.assertEqual(run.call_args.args[0][1:], ["/PID", "123"])
-            with self.assertRaisesRegex(AssertionError, "forcefully"):
-                tree.taskkill(123, True)
-            self.assertEqual(run.call_args.args[0][1:], ["/PID", "123", "/F"])
-            for output in ("Access is denied.", "unknown utility error", "Reason: can only be terminated forcefully\nReason: unknown utility error"):
-                run.return_value = subprocess.CompletedProcess([], 5, "", output)
-                with self.assertRaisesRegex(AssertionError, "denied|unknown utility error"):
-                    tree.taskkill(123, False)
-            tree.survivors.return_value = []
-            run.reset_mock()
-            tree.taskkill(123, True)
-            run.assert_not_called()
-
     def test_windows_creation_identity_prevents_pid_reuse_kill(self):
-        tree = OwnedTree.__new__(OwnedTree)
-        tree.pid = 10
-        tree.identities = {10: "old", 11: "child"}
+        identities = {10: "old", 11: "child"}
         module, _, _ = self.fake_psutil({10: 0, 11: 10}, {10: "reused", 11: "child"})
-        with patch.dict(sys.modules, {"psutil": module, "psutil._psplatform": module._psplatform}):
-            self.assertEqual(tree.survivors(), [11])
+        with patch.dict(sys.modules, {"psutil": module}), patch(
+            "release_gate.windows_process", side_effect=lambda pid: nullcontext(pid + 100)
+        ), owned_windows_handles(identities) as targets:
+            self.assertEqual(targets, [(11, 111)])
 
     def test_windows_ancestry_rejects_processes_older_than_their_apparent_parent(self):
         tree = OwnedTree.__new__(OwnedTree)
@@ -362,86 +359,63 @@ class TerminalTests(unittest.TestCase):
             tree.remember()
         self.assertEqual(set(tree.identities), {10, 13, 14})
 
-    def test_windows_stops_individual_descendants_before_parents_and_refreshes_after_grace(self):
-        tree = OwnedTree.__new__(OwnedTree)
-        tree.remember = Mock()
-        tree.survivors = Mock(side_effect=[[10, 11, 12], [10, 11, 12], []])
-        tree.taskkill = Mock()
-        with patch("release_gate.os.name", "nt"), patch("release_gate.time.sleep") as sleep:
-            tree.stop(.25)
-        self.assertEqual(
-            [request.args for request in tree.taskkill.call_args_list],
-            [(12, False), (11, False), (10, False), (12, True), (11, True), (10, True)],
-        )
-        self.assertEqual(tree.remember.call_count, 2)
-        sleep.assert_called_once_with(.25)
-
-    def test_windows_force_cleanup_waits_for_observed_exit_and_still_rejects_survivors(self):
-        for outcome in ("exits", "survives", "query"):
+    def test_windows_termination_requires_the_original_handle_to_signal(self):
+        for outcome in ("exited", "denied but exited", "survives", "denied", "query failed"):
             with self.subTest(outcome=outcome):
-                tree = OwnedTree.__new__(OwnedTree)
-                tree.remember = Mock()
-                tree.taskkill = Mock()
-                final = [] if outcome == "exits" else (
-                    AssertionError("query denied") if outcome == "query" else [123]
-                )
-                tree.survivors = Mock(side_effect=[[123], [123], [123], final])
-                with patch("release_gate.os.name", "nt"), patch(
-                    "release_gate.time.monotonic", side_effect=[0, 0, 1]
-                ), patch("release_gate.time.sleep") as sleep:
-                    if outcome == "exits":
-                        tree.stop(0)
+                handle = 234
+                api = Mock(WAIT_OBJECT_0=0, WAIT_TIMEOUT=258)
+                final = {
+                    "exited": 0,
+                    "denied but exited": 0,
+                    "survives": 258,
+                    "denied": 258,
+                    "query failed": OSError("wait failed"),
+                }[outcome]
+                api.WaitForSingleObject.side_effect = [api.WAIT_TIMEOUT, final]
+                if outcome.startswith("denied"):
+                    api.TerminateProcess.side_effect = PermissionError("access denied")
+                with patch("release_gate._winapi", api, create=True):
+                    if outcome in ("exited", "denied but exited"):
+                        stop_windows_processes([(123, handle)])
                     else:
-                        with self.assertRaisesRegex(AssertionError, "survived force termination|query denied"):
-                            tree.stop(0)
-                self.assertEqual([call.args for call in sleep.call_args_list], [(0,), (.05,)])
+                        reason = {
+                            "survives": "123 did not exit",
+                            "denied": "access denied",
+                            "query failed": "wait failed",
+                        }[outcome]
+                        with self.assertRaisesRegex(AssertionError if outcome == "survives" else OSError, reason):
+                            stop_windows_processes([(123, handle)])
+                api.TerminateProcess.assert_called_once_with(handle, 1)
+                self.assertEqual([call.args[0] for call in api.WaitForSingleObject.call_args_list], [handle, handle])
 
-    def test_windows_already_exited_target_is_success_but_live_refusal_is_not(self):
-        tree = OwnedTree.__new__(OwnedTree)
-        tree.survivors = Mock(side_effect=[[123], []])
-        missing = subprocess.CompletedProcess([], 128, "", "The process was not found.")
-        with patch.dict(os.environ, {"SystemRoot": str(Path.cwd())}), patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True), patch("release_gate.subprocess.run", return_value=missing):
-            tree.taskkill(123, True)
-            tree.survivors.side_effect = [[123], [123]]
-            with self.assertRaisesRegex(AssertionError, "not found"):
-                tree.taskkill(123, True)
+    @unittest.skipUnless(os.name == "nt", "Windows RPC shutdown")
+    def test_rpc_keeps_draining_until_eof_shutdown_finishes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            finished = root / "rpc disposed"
+            script = root / "rpc.py"
+            script.write_text(
+                "import json, pathlib, sys, time\n"
+                "print(json.dumps({'type': 'ready'}), flush=True)\n"
+                "for line in sys.stdin:\n"
+                "    frame = json.loads(line)\n"
+                "    data = {'commands': [], 'dumpTools': [], 'systemPrompt': []}\n"
+                "    print(json.dumps({'type': 'response', 'id': frame['id'], 'data': data}), flush=True)\n"
+                "time.sleep(2)\n"
+                "print('x' * 262144, flush=True)\n"
+                "pathlib.Path(sys.argv[1]).touch()\n"
+            )
+            popen = subprocess.Popen
 
-    def test_windows_exit_race_refusal_waits_for_owned_identity_to_exit(self):
-        tree = OwnedTree.__new__(OwnedTree)
-        for reason in ("The operation attempted is not supported.", "The parameter is incorrect."):
-            refused = subprocess.CompletedProcess(
-                [], 128, "", f"ERROR: The process with PID 123 could not be terminated.\nReason: {reason}")
-            for force in (False, True):
-                with self.subTest(reason=reason, force=force):
-                    tree.survivors = Mock(side_effect=[[123], [123], []])
-                    with patch.dict(os.environ, {"SystemRoot": str(Path.cwd())}), patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True), patch("release_gate.subprocess.run", return_value=refused) as run, patch("release_gate.time.monotonic", side_effect=[0, 0]), patch("release_gate.time.sleep") as sleep:
-                        tree.taskkill(123, force)
-                    self.assertEqual(tree.survivors.call_count, 3)
-                    run.assert_called_once()
-                    sleep.assert_called_once_with(.05)
+            def start(argv, **kwargs):
+                return popen([argv[0], str(script), str(finished)], **kwargs)
 
-    def test_windows_unsupported_termination_still_fails_for_survivor_or_unknown_reason(self):
-        tree = OwnedTree.__new__(OwnedTree)
-        tree.survivors = Mock(return_value=[123])
-        unsupported = "Reason: The operation attempted is not supported."
-        with patch.dict(os.environ, {"SystemRoot": str(Path.cwd())}), patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True), patch("release_gate.subprocess.run") as run, patch("release_gate.time.monotonic", side_effect=[0, 0, 1]), patch("release_gate.time.sleep") as sleep:
-            run.return_value = subprocess.CompletedProcess([], 128, "", unsupported)
-            with self.assertRaisesRegex(AssertionError, "not supported"):
-                tree.taskkill(123, True)
-            sleep.assert_called_once_with(.05)
-            for output in (unsupported + "\nReason: Access is denied.", unsupported + "\nReason: unknown utility error"):
-                tree.survivors.side_effect = [[123], []]
-                run.return_value = subprocess.CompletedProcess([], 128, "", output)
-                with self.assertRaisesRegex(AssertionError, "denied|unknown utility error"):
-                    tree.taskkill(123, True)
-
-    def test_windows_unsupported_termination_propagates_exit_query_failure(self):
-        tree = OwnedTree.__new__(OwnedTree)
-        tree.survivors = Mock(side_effect=[[123], [123], AssertionError("query denied")])
-        unsupported = subprocess.CompletedProcess([], 128, "", "Reason: The operation attempted is not supported.")
-        with patch.dict(os.environ, {"SystemRoot": str(Path.cwd())}), patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True), patch("release_gate.subprocess.run", return_value=unsupported), patch("release_gate.time.monotonic", side_effect=[0, 0]), patch("release_gate.time.sleep"):
-            with self.assertRaisesRegex(AssertionError, "query denied"):
-                tree.taskkill(123, True)
+            profile = SimpleNamespace(work=root, environment=lambda: dict(os.environ))
+            with patch("release_gate.omp_binary", return_value=sys.executable), patch(
+                "release_gate.subprocess.Popen", side_effect=start
+            ):
+                rpc_observe(profile)
+            self.assertTrue(finished.is_file(), "RPC was killed instead of finishing its EOF shutdown")
 
     def test_profile_failure_and_environment_remain_scratch_owned(self):
         profile = Profile()

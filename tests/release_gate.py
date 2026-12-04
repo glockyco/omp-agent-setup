@@ -23,8 +23,11 @@ import time
 import unittest
 import threading
 from unittest.mock import patch
+from contextlib import ExitStack, contextmanager
 
-if os.name != "nt":
+if os.name == "nt":
+    import _winapi
+else:
     import pty
 from pathlib import Path
 
@@ -87,6 +90,72 @@ def omp_binary():
     return binary
 
 
+WINDOWS_EXIT_TIMEOUT = 10
+
+
+@contextmanager
+def windows_process(pid):
+    try:
+        handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE | 0x0001, False, pid)  # PROCESS_TERMINATE
+    except OSError as error:
+        if error.winerror != 87:  # ERROR_INVALID_PARAMETER: the PID no longer exists.
+            raise
+        yield None
+        return
+    try:
+        yield handle
+    finally:
+        _winapi.CloseHandle(handle)
+
+
+def windows_exited(handle, seconds=0):
+    return _winapi.WaitForSingleObject(handle, max(0, round(seconds * 1000))) == _winapi.WAIT_OBJECT_0
+
+
+def stop_windows_processes(targets):
+    pending = []
+    for pid, handle in targets:
+        if windows_exited(handle):
+            continue
+        try:
+            _winapi.TerminateProcess(handle, 1)
+        except PermissionError as error:
+            # TerminateProcess can also return access denied when exit is already underway.
+            pending.append((pid, handle, error))
+        else:
+            pending.append((pid, handle, None))
+    # TerminateProcess returns before pending I/O has drained. The process
+    # handle signals only when the kernel has finished terminating that process.
+    deadline = time.monotonic() + WINDOWS_EXIT_TIMEOUT
+    for pid, handle, error in pending:
+        if not windows_exited(handle, deadline - time.monotonic()):
+            if error is not None:
+                raise error
+            raise AssertionError(f"owned Windows process {pid} did not exit after force termination")
+
+
+def windows_creation(pid):
+    import psutil
+
+    try:
+        return psutil.Process(pid).create_time()
+    except psutil.NoSuchProcess:
+        return None
+    except psutil.AccessDenied:
+        raise AssertionError(f"owned process query denied for PID {pid}") from None
+
+
+@contextmanager
+def owned_windows_handles(identities):
+    with ExitStack() as stack:
+        targets = []
+        for pid, created in reversed(identities.items()):
+            handle = stack.enter_context(windows_process(pid))
+            # The handle keeps Windows from reusing the PID while we check the
+            # creation time and terminate or wait for the process.
+            if handle is not None and windows_creation(pid) == created:
+                targets.append((pid, handle))
+        yield targets
 
 
 class WindowsProcesses:
@@ -107,12 +176,7 @@ class WindowsProcesses:
         if pid not in self.parents:
             return None
         if pid not in self.times:
-            try:
-                self.times[pid] = self.psutil.Process(pid).create_time()
-            except self.psutil.NoSuchProcess:
-                self.times[pid] = None
-            except self.psutil.AccessDenied:
-                raise AssertionError(f"owned process query denied for PID {pid}") from None
+            self.times[pid] = windows_creation(pid)
         return self.times[pid]
 
     def children(self, parents):
@@ -169,58 +233,13 @@ class OwnedTree:
                     children.add(pid)
             pending = children
 
-    def survivors(self):
-        rows = WindowsProcesses()
-        return [pid for pid, created in self.identities.items() if rows.created(pid) == created]
-
-    def taskkill(self, pid, force):
-        if pid not in self.survivors():
-            return
-        # /T rebuilds ancestry from bare PIDs and can include unrelated processes.
-        args = [str(Path(os.environ["SystemRoot"]) / "System32/taskkill.exe"), "/PID", str(pid)]
-        if force:
-            args.append("/F")
-        result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
-                                creationflags=subprocess.CREATE_NO_WINDOW)
-        if result.returncode:
-            output = (result.stdout + result.stderr).strip()
-            lowered = output.lower()
-            alive = pid in self.survivors()
-            reasons = re.findall(r"Reason:\s*([^\r\n]+)", output, re.IGNORECASE) or [output]
-            expected = all("can only be terminated forcefully" in reason.lower() or
-                           "child processes of this process were still running" in reason.lower()
-                           for reason in reasons) and "denied" not in lowered
-            if not force and expected:
-                return
-            if not alive and ("not found" in lowered or "no running instance" in lowered):
-                return
-            exiting = ("the operation attempted is not supported", "the parameter is incorrect")
-            if all(reason.strip().lower().rstrip(".") in exiting for reason in reasons) and "denied" not in lowered:
-                # Windows refuses termination with these reasons while the owned process exits.
-                deadline = time.monotonic() + 1.0
-                while alive and time.monotonic() < deadline:
-                    time.sleep(.05)
-                    alive = pid in self.survivors()
-                if not alive:
-                    return
-            raise AssertionError(f"owned tree termination failed: {output}")
-
     def stop(self, grace=1.0, reap_root=None):
         if os.name == "nt":
-            self.remember()
-            for pid in reversed(self.survivors()):
-                self.taskkill(pid, False)
-            time.sleep(grace)
-            self.remember()
-            for pid in reversed(self.survivors()):
-                self.taskkill(pid, True)
-            # Successful taskkill requests can return before native exit is
-            # observable. Require disappearance, not just a successful request.
-            deadline = time.monotonic() + 1.0
-            while self.survivors():
-                if time.monotonic() >= deadline:
-                    raise AssertionError("owned Windows subprocess tree survived force termination")
-                time.sleep(.05)
+            try:
+                self.remember()
+            finally:
+                with owned_windows_handles(self.identities) as targets:
+                    stop_windows_processes(targets)
         else:
             for sig in (signal.SIGTERM, signal.SIGKILL):
                 if reap_root is not None:
@@ -244,29 +263,19 @@ def stop_profile_omp(executable, home):
     # OMP can start a breakaway daemon after the launch snapshot and exit
     # before the shutdown snapshot. Its image and inherited fake HOME still
     # identify it without relying on a dead parent's PID.
-    deadline = time.monotonic() + 10
-    while workers := list(WindowsProcesses().profile_omp(executable, home)):
-        if time.monotonic() >= deadline:
-            raise AssertionError(f"owned OMP workers still running for {home}: {workers}")
-        for pid, created in workers:
-            OwnedTree(pid, created=created).stop(grace=0)
+    for pid, created in WindowsProcesses().profile_omp(executable, home):
+        OwnedTree(pid, created=created).stop(grace=0)
 
 
 def stop_spawned_process(process, tree=None, grace=1.0):
-    """Keep query failures visible, but still stop a live, handle-owned root."""
-    try:
+    if os.name == "nt" and tree is None:
+        # Ownership enumeration failed after spawn. Only the original root
+        # is known to be ours, and its launcher still holds its process handle.
+        with windows_process(process.pid) as handle:
+            if handle is not None:
+                stop_windows_processes([(process.pid, handle)])
+    else:
         (tree or OwnedTree(process.pid)).stop(grace, None if os.name == "nt" else process.poll)
-    except BaseException:
-        alive = process.isalive() if hasattr(process, "isalive") else process.poll() is None
-        if alive and os.name == "nt":
-            result = subprocess.run(
-                [str(Path(os.environ["SystemRoot"]) / "System32/taskkill.exe"),
-                 "/PID", str(process.pid), "/F"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15, creationflags=subprocess.CREATE_NO_WINDOW,
-            )
-            if result.returncode:
-                raise AssertionError(f"emergency owned-root termination failed: {result.stdout}{result.stderr}")
-        raise
 
 
 class Terminal:
@@ -586,9 +595,8 @@ def rpc_observe(profile):
         tools = {tool["name"] for tool in state["dumpTools"]}
         prompt = "\n".join(state["systemPrompt"])
     finally:
-        process.stdin.close()
         try:
-            stop_spawned_process(process, tree)
+            stop_rpc(process, tree)
             process.wait(timeout=10)
             for reader in readers:
                 reader.join(timeout=10)
@@ -599,6 +607,23 @@ def rpc_observe(profile):
             process.stderr.close()
     errors = [frame for frame in frames if "error" in str(frame.get("type", "")).lower()]
     return commands, tools, prompt, errors
+
+
+def stop_rpc(process, tree):
+    try:
+        if tree is not None and os.name == "nt":
+            tree.remember()
+    finally:
+        try:
+            process.stdin.close()
+            if os.name == "nt":
+                try:
+                    # EOF asks OMP to dispose its local servers and pipes.
+                    process.wait(timeout=WINDOWS_EXIT_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            stop_spawned_process(process, tree)
 
 
 def capability_findings(commands, tools, prompt, errors):
