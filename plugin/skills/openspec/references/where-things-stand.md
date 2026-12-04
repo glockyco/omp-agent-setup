@@ -1,10 +1,9 @@
 # Where things stand
 
-Use this when the user asks where things stand or what to do next. Look before you answer:
+Use this when the user asks where things stand or what to do next. Reuse an OpenSpec root and store already resolved for this operation. Otherwise, or if the working directory, selected store or root inputs changed, follow `skill://openspec/references/root.md` before continuing. Keep the selected-root flags. Reuse the change list from that lookup for selection when it is still current.
 
-- `openspec list --json` lists the changes in progress.
+- Use the change list returned by root resolution.
 - `openspec status --change "<name>" --json` shows which parts of a change's plan exist and what comes next. `openspec status --all --json` does this for every change.
 - `openspec show "<name>"` prints a change or a spec.
-- If the user names a store, add `--store <id>` to each of these. `openspec store list --json` lists the stores.
 
 Say where things stand in a sentence or two, name the next step and the skill that does it, and offer to do it. Do not start it until they say so.

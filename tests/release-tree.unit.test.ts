@@ -134,8 +134,8 @@ describe("release tree", () => {
 		],
 		[
 			"missing router reference",
-			(root: string) => rmSync(join(root, PAYLOAD, "skills", "openspec", "references", "answers.md")),
-			/skill asset missing: skills\/openspec\/references\/answers.md/,
+			(root: string) => rmSync(join(root, PAYLOAD, "skills", "openspec", "references", "root.md")),
+			/skill asset missing: skills\/openspec\/references\/root.md/,
 		],
 		[
 			"missing survey reference",

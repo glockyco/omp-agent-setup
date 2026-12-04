@@ -1,6 +1,6 @@
 ---
 name: openspec
-description: The starting point for anything OpenSpec. Use when the user asks for OpenSpec work without naming a skill, is unsure how to do something in OpenSpec, asks where a change stands or what to do next, or asks for several OpenSpec steps at once. Also use when the user says "openspec" and no more specific OpenSpec skill fits.
+description: Answer OpenSpec questions, check a change's status or next step, or route ambiguous or multi-step OpenSpec requests. Use for OpenSpec skill refresh requests, not for work that clearly matches a focused workflow.
 allowed-tools: Bash(openspec:*)
 license: MIT
 compatibility: Requires openspec CLI.
@@ -10,48 +10,28 @@ metadata:
   references: "4dc55c469b49"
 ---
 
-OpenSpec helps people and coding agents agree on what software should do, and keeps that agreement true as the code changes. Each change is planned as an update to the specs, reviewed before code is written, and merged into them once it is built.
+Use a focused workflow directly when the request clearly matches one. Use this router for help, status, ambiguous requests or requests spanning several steps.
 
-You are the starting point for anything OpenSpec in this project. Work out what the user needs, then do one of three things: answer their question, hand the request to the skill that does it, or run several skills in order.
+## Help and status
 
-**How OpenSpec fits together**
+- For general OpenSpec questions, read `references/answers.md`. Do not look up a project root unless the answer needs project data.
+- For a request to refresh the skills: Get the OpenSpec skills through OMP's managed `personal@glockyco` plugin. Follow its upgrade procedure in the [plugin README](https://github.com/glockyco/omp-agent-setup#upgrade). Do not refresh or install project copies. For an explicit request to inspect the OpenSpec CLI, `openspec update --help` and `openspec update --dry-run --json` are read-only.
+- For status or what to do next, read `references/where-things-stand.md`. It is read-only.
 
-- `openspec/specs/` says how the system behaves today.
-- `openspec/changes/<name>/` holds one planned change: its proposal, spec updates, design and tasks.
-- A change usually goes: explore (optional), propose, apply, verify (optional), archive. Archiving updates the specs and moves the change to `openspec/changes/archive/`.
+## Choose the workflow
 
-**Check the OpenSpec root first**
-
-Run `openspec list --json` before routing or using a reference. If the user names a store, first run `openspec store list --json` and then keep `--store <id>` on commands that support it. If the project declares a store that cannot be resolved, report the store error and stop. If no root exists, continue without OpenSpec when you selected it automatically. If the user asked for OpenSpec, stop before writing and ask whether to select an existing registered store or continue without OpenSpec. Do not initialize this repository.
-
-**When the user is unsure**
-
-If they ask where things stand or what to do next, read `references/where-things-stand.md` and follow it.
-
-If they ask how OpenSpec works or how to set something up, read `references/answers.md` and answer from it.
-
-**Pick the skill**
-
-When the user asks for work, find the row that matches, then use that skill and follow its steps.
-
-| The user wants to | Use |
+| Request | Route |
 |---|---|
-| think an idea or problem through before deciding what to build | `openspec-explore` |
-| describe what to build and get the whole plan: proposal, specs, design, tasks | `openspec-propose` |
-| start a change and write its plan one artifact at a time | `openspec-new-change` |
-| write the next artifact of a change | `openspec-continue-change` |
-| write every remaining artifact of a change at once | `openspec-ff-change` |
-| revise the plan of an existing change | `openspec-update-change` |
-| implement the tasks of a change | `openspec-apply-change` |
-| check the code against a change before archiving it | `openspec-verify-change` |
-| update the main specs from a change and keep the change open | `openspec-sync-specs` |
-| finish a change and archive it | `openspec-archive-change` |
-| archive several finished changes at once | `openspec-bulk-archive-change` |
-| take a guided first run through OpenSpec | `openspec-onboard` |
+| Explore a problem or idea | `openspec-explore` |
+| Draft a whole plan, scaffold only, create the next artifact or finish an existing plan | `openspec-propose`. Stop after the requested planning work, even if implementation was also requested. |
+| Revise existing planning artifacts | `openspec-update-change` |
+| Implement tasks in a named or active change | `openspec-apply-change` |
+| Sync deltas and leave the change active | `openspec-sync-specs` |
+| Archive a finished change | `openspec-archive-change` |
+| Verify implementation, archive several changes or learn the workflow on a first run | Read `references/without-skills.md` for these operations. They do not have separate skills. |
 
-- If the request could mean more than one row, ask which, naming the choices.
-- If the skill for the row is not installed, say so, then read `references/without-skills.md` and follow the section for that skill. The plugin supplies the installed OpenSpec skills. Do not install project copies.
+If the intent is ambiguous, ask which route the user wants. For decisions, approvals or questions that need an answer before continuing, read only `skill://compare-options/references/question-card.md`. Preserve the scope of the question and any separate approval required here.
 
-**Several steps at once**
+When handing off a workflow, pass any already resolved root, store and current change list. Otherwise let the workflow resolve them when it needs them. For several steps, run them in order and honor every stop and consent boundary. A failed sync does not lead to archive.
 
-If the request asks for more than one row, such as "verify this change, then archive it", do them in order, one skill at a time. Finish each before you start the next. Each skill's own rules still apply: when one tells you to stop and wait for the user, stop there and say what comes next.
+If a focused workflow is not available, read `references/without-skills.md` for what remains safe. Do not install project copies of the skill.
