@@ -53,17 +53,8 @@
         }
       );
 
-      # The fleet's OpenSpec artifact check, in one place.
-      #
-      # Every repository holding an `openspec/` directory consumes this instead
-      # of writing the commands itself:
-      #
-      #   inputs.fleet.url = "github:glockyco/omp-agent-setup";
-      #   checks.openspec = fleet.lib.openspecCheck { inherit pkgs; src = ./.; };
-      #
-      # The CLI is packaged locally from the root manifest's exact development
-      # dependency, so updating the OMP flake input cannot change validation.
-      # Consumers inherit that package without choosing their own CLI version.
+      # Retain this check for existing flake consumers. New consumers use the
+      # reusable workflow described in openspec/specs/fleet-openspec-validation/spec.md.
       lib.openspecCheck =
         {
           pkgs,
