@@ -48,6 +48,21 @@ class CiPathClassification(unittest.TestCase):
             self.put(path)
         self.assertFalse(self.required())
 
+    def test_shipped_markdown_runs(self):
+        for path in ["plugin/skills/example/SKILL.md", "plugin/rules/rule.md",
+                     "plugin/skills/example/references/guide.markdown"]:
+            with self.subTest(path=path):
+                self.put(path)
+                self.assertTrue(self.required())
+                (self.root / path).unlink()
+                self.commit()
+
+    def test_shipped_markdown_rename_out_of_payload_runs(self):
+        self.put("plugin/rules/rule.md")
+        self.base = self.commit()
+        self.git("mv", "plugin/rules/rule.md", "guide.md")
+        self.assertTrue(self.required())
+
     def test_unknown_paths_and_case_are_conservative(self):
         for path in ["unknown", "UPPER.MD", ".github/workflows/ci.yml", "openspec-other/data.yaml"]:
             with self.subTest(path=path):
