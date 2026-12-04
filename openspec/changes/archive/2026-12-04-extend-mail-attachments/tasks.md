@@ -27,7 +27,7 @@
 ## 6. Verification
 
 - [x] 6.1 Run `bun run check:local` and the mail server tests, then on Korolev save the attachments of Hubert's mail of 2026-12-01 into a folder in Documents, read the Word file, and draft a forward of it to yourself, then discard it
-- [ ] 6.2 In a Tern session on the Mac, save the same attachments from Thunderbird's copy and draft a forward, then discard it
+- [x] 6.2 In a Tern session on the Mac, save the same attachments from Thunderbird's copy and draft a forward, then discard it
 - [x] 6.3 Draft a reply to a private Fastmail mail and a forward of one with an attachment, check both in Fastmail's Drafts in the browser, then discard them
 - [x] 6.4 Raise the plugin version as `check:release` asks, and confirm it passes
 
