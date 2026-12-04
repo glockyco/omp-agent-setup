@@ -92,7 +92,7 @@ Run the complete native gate before release:
 bun run ci
 ```
 
-The [CI workflow](.github/workflows/ci.yml) runs the native gate on hosted Linux and Windows. macOS remains supported for local checks. The [path-selection contract](openspec/specs/repository/ci-path-classification/spec.md) describes when the native jobs skip and which checks remain required. Require every applicable context for all actors, including administrators and automation, because native success does not prove the separate Nix checks. Keep force-push and deletion disabled.
+Require the contexts specified in the [branch-protection contract](openspec/specs/plugin-update-automation/spec.md#requirement-enforced-cross-system-checks), including `nix-openspec` while the Nix interface has consumers. Enable "Require branches to be up to date before merging" (`strict: true`) because a passing check against a stale base cannot reserve a plugin version. Keep force-push and deletion disabled.
 
 Pre-push `check:local` selects deterministic `*.unit.test.ts` through `check:test:unit`. Real OpenSpec/commitlint/lefthook/Git commands, compiled launchers and CLI entrypoints are `*.integration.test.ts`, with 30 s case budgets, and run in CI rather than pre-push. `check:test` runs both sets together with the unchanged per-file 80% coverage floor; the installed-cache runtime selector retains both runtime suites and explicit coverage. Do not reclassify or skip real-process scenarios merely to make a loaded workstation's hook timing deterministic.
 
@@ -130,9 +130,10 @@ The workstation repository's [dependency-update runbook](https://github.com/gloc
 1. Prepare one pull request containing the runtime implementation, matching version bumps in `.omp-plugin/marketplace.json`, `plugin/package.json`, and the root `package.json`, and its completed archived OpenSpec change with accepted specs. Keep the version bumps in the same commit as the runtime change. Documentation-only changes need no runtime version bump.
 2. Run the full native gate for runtime releases and obtain all applicable required CI contexts. For changed visual behavior, also perform actual host UI acceptance in fresh Tern-managed OMP sessions on Korolev and macbook-pro, because isolated capability probes do not observe that interface.
 3. Use installed-release CI for routine candidate installation, fresh capability discovery, system-prompt rule checks and upgrade verification. Do not repeat routine release smoke or manually verify upgrades on each host.
-4. With explicit authorization, merge the reviewed release pull request and create the immutable tag `vX.Y.Z` on its reviewed release commit. Do not create a separate archive pull request.
+4. With explicit authorization, merge the reviewed release pull request after the required checks pass against the current default branch. The merge publishes the plugin, because hosts refresh the default-branch marketplace without waiting for a tag. Main-push checks can detect a bad release but cannot prevent it.
+5. With explicit authorization, create the immutable tag `vX.Y.Z` on the published release commit for traceability. Do not create a separate archive pull request.
 
-Host plugin upgrades run hourly through nix-config and are independent of release completion. The [README upgrade instructions](README.md#upgrade) remain available for manual use.
+The [README upgrade instructions](README.md#upgrade) describe host updates and explicit repairs.
 
 Roll back by publishing known-good content as a newer version. The plugin and OMP versions are independent: `omp update` never upgrades the plugin, and a plugin release never updates OMP.
 

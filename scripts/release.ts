@@ -121,7 +121,7 @@ function walk(root: string, relative = ""): string[] {
 }
 
 /**
- * Validates a candidate release tree: the catalog, the payload manifest, the
+ * Validates a candidate release tree: the catalog, both package manifests, the
  * declared capabilities and the development boundary. Each finding names the
  * lost capability or file, so a failure says what users would lose.
  */
@@ -146,6 +146,17 @@ export function validateReleaseTree(root: string, platform = process.platform): 
 	if (!SEMVER.test(String(entry.version))) findings.push("plugin version must be x.y.z");
 	if (entry.lspServers !== LSP_CONFIG) {
 		findings.push(`plugin lspServers must deliver ${LSP_CONFIG} (LSP overrides would be lost)`);
+	}
+
+	try {
+		const { version } = readJson(join(root, "package.json")) as { version?: string };
+		if (version !== entry.version) {
+			findings.push(
+				`root package.json version ${version} differs from catalog version ${entry.version}`,
+			);
+		}
+	} catch (error) {
+		findings.push(`root package.json is unreadable: ${reason(error)}`);
 	}
 
 	const payload = join(root, PAYLOAD);

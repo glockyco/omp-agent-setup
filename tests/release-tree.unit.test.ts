@@ -28,10 +28,11 @@ afterEach(() => {
 	for (const directory of scratch.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-/** Copies the candidate release tree (catalog plus payload) into a disposable root. */
+/** Copies the candidate manifests and payload into a disposable root. */
 function candidate(): string {
 	const root = canonicalScratchRoot(mkdtempSync(join(tmpdir(), "personal-release-tree-")));
 	scratch.push(root);
+	cpSync(join(repository, "package.json"), join(root, "package.json"));
 	cpSync(join(repository, ".omp-plugin"), join(root, ".omp-plugin"), { recursive: true });
 	cpSync(join(repository, PAYLOAD), join(root, PAYLOAD), { recursive: true });
 	return root;
@@ -96,6 +97,14 @@ describe("release tree", () => {
 					manifest.version = "9.9.9";
 				}),
 			/differs from catalog version/,
+		],
+		[
+			"mismatched root package version",
+			(root: string) =>
+				editJson(join(root, "package.json"), manifest => {
+					manifest.version = "9.9.9";
+				}),
+			/root package\.json version 9\.9\.9 differs from catalog version/,
 		],
 		[
 			"missing extension entry",

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkReleaseVersion } from "../scripts/check-release-version.ts";
@@ -15,6 +15,7 @@ afterEach(() => {
 function candidate(): string {
 	const root = canonicalScratchRoot(mkdtempSync(join(tmpdir(), "personal-release-tree-")));
 	scratch.push(root);
+	cpSync(join(repository, "package.json"), join(root, "package.json"));
 	cpSync(join(repository, ".omp-plugin"), join(root, ".omp-plugin"), { recursive: true });
 	cpSync(join(repository, PAYLOAD), join(root, PAYLOAD), { recursive: true });
 	return root;
@@ -44,18 +45,9 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /** A disposable release with a fixed baseline, independent of the candidate's version. */
-function releasedRepository(): string {
+async function releasedRepository(): Promise<string> {
 	const root = candidate();
-	const catalogPath = join(root, CATALOG);
-	const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as {
-		plugins: Array<{ version: string }>;
-	};
-	for (const entry of catalog.plugins) entry.version = "0.2.0";
-	writeFileSync(catalogPath, `${JSON.stringify(catalog, null, "\t")}\n`);
-	const manifestPath = join(root, PAYLOAD, "package.json");
-	const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { version: string };
-	manifest.version = "0.2.0";
-	writeFileSync(manifestPath, `${JSON.stringify(manifest, null, "\t")}\n`);
+	await setVersion(root, "0.2.0");
 	git(root, "init", "-q", "-b", "main");
 	git(root, "config", "user.name", "Release Test");
 	git(root, "config", "user.email", "release@example.test");
@@ -69,34 +61,36 @@ async function setVersion(root: string, version: string): Promise<void> {
 	await editEntry(root, entry => {
 		entry.version = version;
 	});
-	await editJson(join(root, PAYLOAD, "package.json"), manifest => {
-		manifest.version = version;
-	});
+	for (const manifestPath of ["package.json", `${PAYLOAD}/package.json`]) {
+		await editJson(join(root, manifestPath), manifest => {
+			manifest.version = version;
+		});
+	}
 }
 
 describe("release version signal", () => {
-	test("documentation-only changes need no bump", () => {
-		const root = releasedRepository();
+	test("documentation-only changes need no bump", async () => {
+		const root = await releasedRepository();
 		writeFileSync(join(root, "README.md"), "docs\n");
 		expect(checkReleaseVersion(root, "released").ok).toBe(true);
 	});
 
-	test("a runtime change without a newer version fails", () => {
-		const root = releasedRepository();
+	test("a runtime change without a newer version fails", async () => {
+		const root = await releasedRepository();
 		writeFileSync(join(root, PAYLOAD, "rules", "personal-policy.md"), "changed\n");
 		const result = checkReleaseVersion(root, "released");
 		expect(result.ok).toBe(false);
-		expect(result.message).toMatch(/release version stays/);
+		expect(result.message).toMatch(/release version 0\.2\.0 must exceed 0\.2\.0/);
 	});
 
-	test("an untracked payload file counts as a runtime change", () => {
-		const root = releasedRepository();
+	test("an untracked payload file counts as a runtime change", async () => {
+		const root = await releasedRepository();
 		writeFileSync(join(root, PAYLOAD, "rules", "new-rule.md"), "new\n");
 		expect(checkReleaseVersion(root, "released").ok).toBe(false);
 	});
 
 	test("a catalog delivery change without a newer version fails", async () => {
-		const root = releasedRepository();
+		const root = await releasedRepository();
 		await editEntry(root, entry => {
 			entry.strict = true;
 		});
@@ -106,7 +100,7 @@ describe("release version signal", () => {
 	});
 
 	test("an older version fails and a newer matching version passes", async () => {
-		const root = releasedRepository();
+		const root = await releasedRepository();
 		// Pin the base so that the test does not depend on the current release.
 		await setVersion(root, "1.4.0");
 		git(root, "commit", "-q", "-am", "base release");
@@ -118,8 +112,38 @@ describe("release version signal", () => {
 		expect(checkReleaseVersion(root, "released")).toMatchObject({ ok: true });
 	});
 
-	test("an unknown base fails instead of passing", () => {
-		const root = releasedRepository();
+	test("a competing release must exceed the published branch tip", async () => {
+		const root = await releasedRepository();
+		await setVersion(root, "0.3.0");
+		writeFileSync(join(root, PAYLOAD, "rules", "personal-policy.md"), "published\n");
+		git(root, "commit", "-qam", "publish 0.3.0");
+
+		git(root, "switch", "-qc", "candidate", "released");
+		writeFileSync(join(root, PAYLOAD, "rules", "project-handoff.md"), "candidate\n");
+		await setVersion(root, "0.3.0");
+		git(root, "commit", "-qam", "propose 0.3.0");
+
+		const conflict = checkReleaseVersion(root, "main");
+		expect(conflict.ok).toBe(false);
+		expect(conflict.message).toMatch(/0\.3\.0 must exceed 0\.3\.0 at main/);
+		await setVersion(root, "0.3.1");
+		expect(checkReleaseVersion(root, "main").ok).toBe(true);
+	});
+
+	test("a documentation-only branch does not inherit base-only runtime changes", async () => {
+		const root = await releasedRepository();
+		await setVersion(root, "0.3.0");
+		git(root, "commit", "-qam", "publish 0.3.0");
+
+		git(root, "switch", "-qc", "docs", "released");
+		writeFileSync(join(root, "README.md"), "docs\n");
+		git(root, "add", "README.md");
+		git(root, "commit", "-qm", "write docs");
+		expect(checkReleaseVersion(root, "main").ok).toBe(true);
+	});
+
+	test("an unknown base fails instead of passing", async () => {
+		const root = await releasedRepository();
 		expect(checkReleaseVersion(root, "missing-ref").ok).toBe(false);
 	});
 });

@@ -22,15 +22,21 @@ In Tern, the [Research surveys plugin](tern/research-surveys/README.md) shows ru
 
 ## Upgrade
 
-Hosts set up with nix-config upgrade the plugin at login and hourly. To upgrade at once, refresh the catalog before upgrading, then check the installed version:
+Hosts set up with nix-config check for newer plugin releases at login and hourly. To update now, refresh the catalog and check for a newer user-scope release:
 
 ```sh
 omp plugin marketplace update glockyco
+omp plugin upgrade --dry-run
+```
+
+If the preview lists `personal@glockyco (user)`, upgrade it and check the installed version:
+
+```sh
 omp plugin upgrade --scope user personal@glockyco
 omp plugin list
 ```
 
-Start a new session afterwards. `/reload-plugins` does not load new extension modules. `omp update` updates OMP itself, not this plugin.
+A named upgrade forces a reinstall, even if the catalog version is unchanged or older. Only run it without a matching preview result to repair the installed copy deliberately. Start a new session after upgrading or repairing. `/reload-plugins` does not load new extension modules. `omp update` updates OMP itself, not this plugin.
 
 ## Use the skills and workflows
 

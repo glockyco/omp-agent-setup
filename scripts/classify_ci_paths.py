@@ -17,7 +17,8 @@ def native_required(event_name, base_sha="", head_sha="", cwd=None):
         cwd=cwd,
     ).split(b"\0")
     return any(
-        not (path.startswith(b"openspec/") or path.endswith((b".md", b".markdown")))
+        path.startswith(b"plugin/")
+        or not (path.startswith(b"openspec/") or path.endswith((b".md", b".markdown")))
         for path in paths if path
     )
 
