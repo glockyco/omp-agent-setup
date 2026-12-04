@@ -32,6 +32,7 @@ import email.message
 import email.errors
 import email.headerregistry
 import email.header
+import email.parser
 import email.utils
 import fnmatch
 import mimetypes
@@ -54,6 +55,7 @@ SESSION_URL = "https://api.fastmail.com/jmap/session"
 JMAP_CORE = "urn:ietf:params:jmap:core"
 JMAP_MAIL = "urn:ietf:params:jmap:mail"
 BODY_LIMIT = 20000
+HEADERS = email.parser.BytesHeaderParser()
 SCCH_IMAP_HOST = "outlook.office365.com"
 # The LIST attributes that name the Drafts and Deleted Items folders in any language (RFC 6154).
 DRAFTS_FLAG = "\\drafts"
@@ -283,18 +285,91 @@ class OutlookBackend:
 # --- scch elsewhere: Thunderbird's local copy -----------------------------------------------
 
 def read_mbox(path: Path):
-    """Yields each mail of an mbox file without opening it for writing, because Thunderbird owns it."""
+    """Yields the offset and bytes of each mail of an mbox file without opening it for writing,
+    because Thunderbird owns it. The offset is where the mail's "From " line starts."""
     lines: list[bytes] = []
+    position, start = 0, 0
     with path.open("rb") as handle:
         for line in handle:
-            if line.startswith(b"From ") and lines:
-                yield b"".join(lines)
-                lines = []
-            elif not line.startswith(b"From "):
+            if line.startswith(b"From "):
+                if lines:
+                    yield start, b"".join(lines)
+                    lines = []
+                start = position
+            else:
                 # mbox escapes a body line that starts with "From " as ">From ".
                 lines.append(line[1:] if line.startswith(b">From ") else line)
+            position += len(line)
     if lines:
-        yield b"".join(lines)
+        yield start, b"".join(lines)
+
+
+def mork_parenthesis(text: str, start: int) -> tuple[str, int]:
+    """The content of the Mork cell or atom that opens at start, and the position after it.
+    A backslash escapes the next character, so a value may contain ) and >."""
+    parts, i = [], start + 1
+    while i < len(text) and text[i] != ")":
+        if text[i] == "\\" and i + 1 < len(text):
+            i += 1
+            if text[i] in "\r\n":  # a line continuation, not part of the value
+                i += 1
+                continue
+        parts.append(text[i])
+        i += 1
+    return "".join(parts), i + 1
+
+
+def store_tokens(index: Path) -> set[int] | None:
+    """The mbox offsets that Thunderbird's .msf index gives its messages as storeToken. A copy of a
+    moved or deleted mail stays in the mbox file until Thunderbird compacts the folder, but no message
+    of the index points to it. None when the index is missing or names no offsets."""
+    try:
+        text = index.read_bytes().decode("latin-1")
+    except OSError:
+        return None
+    columns, atoms, cells = {}, {}, []
+    in_dict = in_columns = False
+    i = 0
+    while i < len(text):
+        if text.startswith("<(a=c)>", i):
+            in_columns, i = True, i + 7
+            continue
+        char = text[i]
+        if char == "/" and text.startswith("//", i):
+            # Thunderbird ends Mork lines with a carriage return alone.
+            end = re.compile(r"[\r\n]").search(text, i)
+            i = end.start() if end else len(text)
+            continue
+        if char == "<":
+            in_dict, in_columns = True, False
+        elif char == ">":
+            in_dict = in_columns = False
+        elif char == "(":
+            body, i = mork_parenthesis(text, i)
+            if in_dict:
+                key, _, value = body.partition("=")
+                (columns if in_columns else atoms)[key.upper()] = value
+            else:
+                cells.append(body)
+            continue
+        i += 1
+    names = {"STORETOKEN"} | {key for key, name in columns.items() if name == "storeToken"}
+    tokens = set()
+    for cell in cells:
+        match = re.match(r"\^?([^=^]+)([=^])(.*)$", cell, re.DOTALL)
+        if not match or match[1].upper() not in names:
+            continue
+        value = atoms.get(match[3].upper(), "") if match[2] == "^" else match[3]
+        if value.isdigit():
+            tokens.add(int(value))
+    return tokens or None
+
+
+def indexed(offset: int, tokens: set[int] | None) -> bool:
+    """Whether Thunderbird's index points to the mail at this offset. Thunderbird appends new mail at
+    the end and indexes it soon after, so an offset past the last indexed one counts as indexed, and so
+    does every mail of a folder whose index can't be read."""
+    return tokens is None or offset in tokens or offset > max(tokens)
 
 
 def thunderbird_root() -> Path:
@@ -406,9 +481,33 @@ class ThunderbirdBackend:
         return found
 
     def messages(self):
-        for name, path in self.folders():
-            for raw in read_mbox(path):
-                yield name, email.message_from_bytes(raw)
+        """Each mail once, with the folders that hold it. A moved mail stays in its old folder's mbox
+        file until Thunderbird compacts it, and the index of that folder no longer points to it. So a
+        mail shows the folders whose index points to it, and the folders of every copy when no index
+        does: Thunderbird's index can also miss a mail that is still on the server, so no mail is ever
+        left out."""
+        found, folders = {}, self.folders()
+        for name, path in folders:
+            tokens = store_tokens(path.with_name(path.name + ".msf"))
+            for offset, raw in read_mbox(path):
+                mid = header(HEADERS.parsebytes(raw), "Message-ID").strip("<>")
+                copy = found.setdefault(mid or (name, offset), {"live": [], "all": [], "pick": None})
+                live = indexed(offset, tokens)
+                copy["all"].append(name)
+                if live:
+                    copy["live"].append(name)
+                # The first indexed copy, else the latest download.
+                if copy["pick"] is None or (live and not copy["pick"][2]) or not (live or copy["pick"][2]):
+                    copy["pick"] = (path, offset, live)
+        picks = {}
+        for copy in found.values():
+            path, offset, _ = copy["pick"]
+            picks.setdefault(path, {})[offset] = ", ".join(dict.fromkeys(copy["live"] or copy["all"]))
+        for _, path in folders:
+            wanted = picks.get(path, {})
+            for offset, raw in read_mbox(path) if wanted else ():
+                if offset in wanted:
+                    yield wanted[offset], email.message_from_bytes(raw)
 
     def summary(self, folder: str, message) -> dict:
         sender = email.utils.parseaddr(header(message, "From"))

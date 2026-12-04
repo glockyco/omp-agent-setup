@@ -897,6 +897,69 @@ class SaveTool(unittest.TestCase):
                                mime_mail(parts=[("big.zip", "", "application/zip", b"")]))
 
 
+def mork_index(tokens):
+    """A .msf index as Thunderbird writes it: carriage returns, a column dictionary, a message id with
+    brackets and an escaped parenthesis in an atom, and storeToken as an atom and as a literal."""
+    first, *rest = tokens
+    cells = "".join(f"[{n + 2}(^C0={t})]" for n, t in enumerate(rest))
+    return ('// <!-- <mdb:mork:z v="1.4"/> -->\r< <(a=c)> // (f=iso-8859-1)\r  (83=message-id)(C0=storeToken)>\r'
+            f"<(90=<a@x>)(91=a \\) b)(92={first})>\r"
+            "{1:^80 {(k^97:c)(s=9)} \r"
+            f"[1:^80(^83^90)(^81^91)(^C0^92)]{cells}}}\r")
+
+
+class StaleCopies(unittest.TestCase):
+    """A moved mail stays in the old folder's mbox file until Thunderbird compacts it."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
+        (self.root / "profiles.ini").write_text("[Profile0]\nName=default\nIsRelative=1\nPath=p\nDefault=1\n")
+        self.account = self.root / "p" / "ImapMail" / mail.SCCH_IMAP_HOST
+
+    def folder(self, name, mids, indexed=None):
+        """Writes the mails and an index that points to the mails at the given positions."""
+        path = self.account / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        box = mailbox.mbox(path)
+        for mid in mids:
+            box.add(mime_mail(mid=f"<{mid}>", subject=f"About {mid}"))
+        box.flush()
+        box.close()
+        offsets = [offset for offset, _ in mail.read_mbox(path)]
+        if indexed is not None:
+            path.with_name(path.name + ".msf").write_bytes(mork_index([offsets[i] for i in indexed]).encode("latin-1"))
+        return offsets
+
+    def search(self, **query):
+        return [(m["id"], m["folder"]) for m in mail.ThunderbirdBackend({}, root=self.root).search(query)]
+
+    def test_the_index_gives_each_message_its_offset(self):
+        offsets = self.folder("INBOX", ["a@x", "b@x", "c@x"], indexed=[0, 2])
+        self.assertEqual(mail.store_tokens(self.account / "INBOX.msf"), {offsets[0], offsets[2]})
+        self.assertIsNone(mail.store_tokens(self.account / "missing.msf"))
+
+    def test_a_moved_mail_shows_once_in_its_new_folder(self):
+        self.folder("INBOX", ["moved@x", "moved@x", "kept@x"], indexed=[2])
+        self.folder("INBOX.sbd/General", ["moved@x"], indexed=[0])
+        self.assertEqual(sorted(self.search()), [("scch:mid:kept@x", "INBOX"), ("scch:mid:moved@x", "INBOX/General")])
+        self.assertEqual(self.search(folder="INBOX/General"), [("scch:mid:moved@x", "INBOX/General")])
+
+    def test_a_mail_no_index_points_to_is_still_found(self):
+        self.folder("INBOX", ["indexed@x", "missed@x", "missed@x", "last@x"], indexed=[0, 3])
+        self.assertEqual(sorted(self.search()), [("scch:mid:indexed@x", "INBOX"), ("scch:mid:last@x", "INBOX"),
+                                                 ("scch:mid:missed@x", "INBOX")])
+
+    def test_a_mail_newer_than_the_index_is_still_found(self):
+        self.folder("INBOX", ["old@x", "new@x"], indexed=[0])
+        self.assertEqual(sorted(self.search()), [("scch:mid:new@x", "INBOX"), ("scch:mid:old@x", "INBOX")])
+
+    def test_a_mail_kept_in_two_folders_names_both(self):
+        self.folder("INBOX.sbd/Projects", ["both@x"], indexed=[0])
+        self.folder("Sent Items", ["both@x"], indexed=[0])
+        self.assertEqual(self.search(), [("scch:mid:both@x", "INBOX/Projects, Sent Items")])
+
+
 class SearchFilters(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
