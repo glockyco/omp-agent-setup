@@ -794,7 +794,6 @@ class Gateway:
         body = {"model": ROLES.get(model, model), "messages": [{"role": "user", "content": prompt}]}  # type: dict
         if schema:
             body["messages"][0]["content"] = prompt + "\n\nAnswer with one JSON object that follows this JSON schema:\n" + json.dumps(schema)
-            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema}}
         answer = _Answer(schema)
         with self.lock:
             self.next_id += 1
