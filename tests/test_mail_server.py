@@ -1,7 +1,6 @@
 import base64
 import datetime
 import email.message
-import mailbox
 import importlib.util
 import io
 import json
@@ -439,123 +438,6 @@ class Outlook(unittest.TestCase):
         self.assertNotIn("SendUsingAccount", script)
 
 
-THREAD = [
-    ("INBOX", "<a1@x>", "", "Johann Glock <johann@scch.at>", "Brian <brian@andritz.com>", "Tue, 19 Nov 2026 09:12:03 +0100",
-     "New AQUA version on GitHub", "I also came across a few issues with the HDB API."),
-    ("INBOX.sbd/Projects.sbd/ANITA", "<a2@x>", "<a1@x>", "Brian <brian@andritz.com>", "Johann Glock <johann@scch.at>",
-     "Thu, 20 Nov 2026 07:43:47 +0100", "RE: New AQUA version on GitHub",
-     "I will address these issues ASAP.\n________________________________\nFrom: Johann Glock\nSent: Tuesday\nI also came across"),
-    ("Sent Items", "<b1@x>", "", "Johann Glock <johann@scch.at>", "Hubert <hubert@scch.at>", "Thu, 27 Nov 2026 10:34:41 +0100",
-     "Vorschlag f\u00fcr den Text", "Hallo Hubert"),
-]
-
-
-class Thunderbird(unittest.TestCase):
-    def setUp(self):
-        self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
-        (self.root / "profiles.ini").write_text("[Profile0]\nName=default\nIsRelative=1\nPath=Profiles/abc.default\nDefault=1\n")
-        account = self.root / "Profiles" / "abc.default" / "ImapMail" / mail.SCCH_IMAP_HOST
-        for folder, mid, references, sender, to, date, subject, body in THREAD:
-            path = account / folder
-            path.parent.mkdir(parents=True, exist_ok=True)
-            box = mailbox.mbox(path)
-            message = email.message.EmailMessage()
-            message["Message-ID"], message["From"], message["To"] = mid, sender, to
-            message["Date"], message["Subject"] = date, subject
-            if references:
-                message["References"] = references
-            message.set_content(body)
-            box.add(message)
-            box.flush()
-            box.close()
-            (path.parent / (path.name + ".msf")).write_text("index")
-        self.backend = mail.ThunderbirdBackend({}, root=self.root)
-
-    def test_search_covers_every_folder_with_its_name(self):
-        found = self.backend.search({"text": "ASAP"})
-        self.assertEqual([(m["folder"], m["subject"]) for m in found], [("INBOX/Projects/ANITA", "RE: New AQUA version on GitHub")])
-        self.assertEqual(found[0]["id"], "scch:mid:a2@x")
-
-    def test_search_filters_by_sender_and_date(self):
-        found = self.backend.search({"from": "johann", "since": "2026-11-20"})
-        self.assertEqual([m["subject"] for m in found], ["Vorschlag f\u00fcr den Text"])
-
-    def test_thread_collects_the_conversation_across_folders(self):
-        text, _ = call(mail.Server({"scch": self.backend}), "thread", {"id": "scch:mid:a1@x"})
-        self.assertLess(text.index("New AQUA version on GitHub"), text.index("I will address these issues ASAP."))
-        self.assertNotIn("Hallo Hubert", text)
-
-    def test_search_says_how_current_the_copy_is(self):
-        text, _ = call(mail.Server({"scch": self.backend}), "search", {"text": "Hubert"})
-        self.assertIn("Thunderbird's copy of the SCCH mailbox was last updated", text)
-
-    def drafts(self, saved=None, answer=None):
-        self.store = MemoryStore(saved if saved is not None else {"address": "johann@scch.at", "refreshToken": "r1"})
-        self.imap = FakeImap()
-        self.tokens = []
-
-        def opener(request):
-            self.tokens.append(dict(urllib.parse.parse_qsl(request.data.decode())))
-            return json.dumps(answer or {"access_token": "a1", "refresh_token": "r2", "expires_in": 3600}).encode()
-
-        self.backend.drafts = mail.ImapDrafts(store=self.store, opener=opener, connect=lambda: self.imap)
-        return mail.Server({"scch": self.backend})
-
-    def test_a_reply_draft_joins_the_conversation_in_drafts(self):
-        text, failed = call(self.drafts(), "draft", {"replyTo": "scch:mid:a2@x", "replyAll": True, "body": "Thanks, Brian!"})
-        self.assertFalse(failed, text)
-        self.assertIn("Nothing was sent.", text)
-        folder, flags, raw = self.imap.appended
-        self.assertEqual((folder, flags), ('"Entw&APw-rfe"', "(\\Draft \\Seen)"))
-        draft = email.message_from_bytes(raw)
-        self.assertEqual(draft["In-Reply-To"], "<a2@x>")
-        self.assertEqual(draft["References"], "<a1@x> <a2@x>")
-        self.assertEqual(draft["Subject"], "RE: New AQUA version on GitHub")
-        self.assertEqual(draft["To"], "Brian <brian@andritz.com>")
-        self.assertIsNone(draft["Cc"], "reply-all leaves the signed-in address out")
-        self.assertEqual(draft["From"], "johann@scch.at")
-        body = draft.get_payload(decode=True).decode("utf-8")
-        self.assertTrue(body.startswith("Thanks, Brian!"))
-        self.assertIn("> I will address these issues ASAP.", body)
-        self.assertEqual(self.imap.auth, "user=johann@scch.at\x01auth=Bearer a1\x01\x01")
-
-    def test_explicit_fields_override_the_reply(self):
-        call(self.drafts(), "draft", {"replyTo": "scch:mid:a2@x", "to": "mario@scch.at", "subject": "Other", "body": "b"})
-        draft = email.message_from_bytes(self.imap.appended[2])
-        self.assertEqual((draft["To"], draft["Subject"]), ("mario@scch.at", "Other"))
-
-    def test_a_rotated_refresh_token_replaces_the_stored_one(self):
-        call(self.drafts(), "draft", {"to": "x@y", "subject": "s", "body": "b"})
-        self.assertEqual(self.tokens[0]["refresh_token"], "r1")
-        self.assertEqual(self.store.value["refreshToken"], "r2")
-
-    def test_an_expired_sign_in_names_the_command_and_saves_nothing(self):
-        server = self.drafts(answer={"error": "invalid_grant", "error_description": "AADSTS700082: expired"})
-        text, failed = call(server, "draft", {"to": "x@y", "subject": "s", "body": "b"})
-        self.assertTrue(failed)
-        self.assertIn("sign-in", text)
-        self.assertIn("nothing was saved, changed or sent", text)
-        self.assertIsNone(self.imap.appended)
-
-    def test_no_sign_in_names_the_command(self):
-        server = self.drafts(saved={})
-        text, failed = call(server, "draft", {"to": "x@y", "subject": "s", "body": "b"})
-        self.assertTrue(failed)
-        self.assertIn("server.py sign-in", text)
-        self.assertEqual(self.tokens, [])
-
-    def test_searching_and_reading_never_need_the_sign_in(self):
-        server = self.drafts()
-        self.store.load = lambda: self.fail("search or read touched the sign-in")
-        call(server, "search", {"text": "ASAP"})
-        call(server, "read", {"id": "scch:mid:a2@x"})
-
-    def test_no_copy_is_unreachable(self):
-        with self.assertRaises(mail.Unreachable):
-            mail.ThunderbirdBackend({}, root=self.root / "missing").search({"text": "x"})
-
-
 class MemoryStore:
     def __init__(self, value):
         self.value = value
@@ -654,7 +536,7 @@ class Drafts(unittest.TestCase):
     def imap_drafts(self, imap=None, connect=None):
         store = MemoryStore({"address": "j@scch.at", "refreshToken": "r1"})
         opener = lambda request: json.dumps({"access_token": "a1"}).encode()
-        return mail.ImapDrafts(store=store, opener=opener, connect=connect or (lambda: imap))
+        return mail.ImapDrafts(mail.SignIn(store, opener), connect=connect or (lambda: imap))
 
     def test_the_drafts_folder_is_found_by_its_attribute(self):
         imap = FakeImap()
@@ -676,7 +558,7 @@ class Drafts(unittest.TestCase):
 
     def test_the_connection_verifies_the_certificate(self):
         with unittest.mock.patch.object(mail.imaplib, "IMAP4_SSL") as connect:
-            mail.ImapDrafts(store=MemoryStore(None)).connect()
+            mail.ImapDrafts(mail.SignIn(MemoryStore(None))).connect()
         context = connect.call_args.kwargs["ssl_context"]
         self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
         self.assertTrue(context.check_hostname)
@@ -825,7 +707,7 @@ class NeverSends(unittest.TestCase):
         # Graph sends mail through sendMail and /send. The server only looks up, patches and moves.
         self.assertNotIn("sendMail", source)
         self.assertIsNone(re.search(r"/send\b", source))
-        self.assertEqual(re.findall(r'self\.call\("(?:POST|PATCH|PUT|DELETE)", f"([^"]+)"', source),
+        self.assertEqual(re.findall(r'self\.(?:call|request)\("(?:POST|PATCH|PUT|DELETE)", f"([^"]+)"', source),
                          ["/me/messages/{key}", "/me/messages/{key}/move"])
         # JMAP sends mail only through submission objects, which the draft token may not create.
         self.assertNotIn("EmailSubmission", source)
@@ -833,46 +715,78 @@ class NeverSends(unittest.TestCase):
 
 
 class FakeGraph:
-    """Stands in for Microsoft's token endpoint and the Graph endpoints for metadata and filing."""
+    """Stands in for Microsoft's token endpoint and the Graph endpoints the SCCH backend may use on the
+    Mac. It answers searches with every message of the scope, newest first, so the tests see the query
+    the server built and what the server keeps of the answer."""
 
-    FOLDERS = {
-        "root": {"id": "root", "displayName": "Top of Information Store", "parentFolderId": None},
-        "inbox": {"id": "inbox", "displayName": "Inbox", "parentFolderId": "root"},
-        "projects": {"id": "projects", "displayName": "Projects", "parentFolderId": "inbox"},
-        "anita": {"id": "anita", "displayName": "ANITA", "parentFolderId": "projects"},
-        "drafts": {"id": "drafts", "displayName": "Drafts", "parentFolderId": "root"},
-        "deleted": {"id": "deleted", "displayName": "Deleted Items", "parentFolderId": "root"},
-    }
-    WELL_KNOWN = {"msgfolderroot": "root", "inbox": "inbox", "deleteditems": "deleted"}
+    FOLDERS = [
+        {"id": "root", "displayName": "Top of Information Store", "parentFolderId": "mailbox"},
+        {"id": "inbox", "displayName": "Inbox", "parentFolderId": "root"},
+        {"id": "projects", "displayName": "Projects", "parentFolderId": "inbox"},
+        {"id": "anita", "displayName": "ANITA", "parentFolderId": "projects"},
+        {"id": "drafts", "displayName": "Drafts", "parentFolderId": "root"},
+        {"id": "sent", "displayName": "Sent Items", "parentFolderId": "root"},
+        {"id": "deleted", "displayName": "Deleted Items", "parentFolderId": "root"},
+        {"id": "sync", "displayName": "Sync Issues", "parentFolderId": "root"},
+        {"id": "conflicts", "displayName": "Conflicts", "parentFolderId": "sync"},
+    ]
+    WELL_KNOWN = {"msgfolderroot": "root", "inbox": "inbox", "deleteditems": "deleted", "syncissues": "sync"}
 
-    def __init__(self, messages, move_error=None, read_error=None):
+    def __init__(self, messages, move_error=None, read_error=None, page=100):
         self.messages = messages
         self.move_error = move_error
         self.read_error = read_error
+        self.page = page
         self.writes = []
         self.filters = []
+        self.searches = []
+        self.sources = []
+
+    def answer(self, items, select, start=0, path=""):
+        fields = set(select.split(",")) if select else None
+        chunk = items[start:start + self.page]
+        found = {"value": [{k: v for k, v in m.items() if k != "source" and (fields is None or k in fields)} for m in chunk]}
+        if start + self.page < len(items):
+            found["@odata.nextLink"] = f"{mail.GRAPH}{path}?$skiptoken={start + self.page}&$select={select}"
+        return json.dumps(found).encode()
 
     def __call__(self, request):
         url = urllib.parse.urlparse(request.full_url)
         if url.netloc == "login.microsoftonline.com":
             return json.dumps({"access_token": "g1"}).encode()
         assert request.get_header("Authorization") == "Bearer g1"
+        if self.read_error:
+            raise self.read_error
         parts = [urllib.parse.unquote(p) for p in url.path.removeprefix("/v1.0").split("/")]
         path = "/".join(parts)
         query = dict(urllib.parse.parse_qsl(url.query))
         body = json.loads(request.data) if request.data else None
         method = request.get_method()
+        start = int(query.get("$skiptoken", 0))
+        if method == "GET" and path == "/me/mailFolders/delta":
+            return self.answer(self.FOLDERS, query["$select"] + ",id", start, path)
+        if method == "GET" and parts[:3] == ["", "me", "mailFolders"] and len(parts) == 4 and parts[3] in self.WELL_KNOWN:
+            return json.dumps({"id": self.WELL_KNOWN[parts[3]]}).encode()
+        scope = None
         if method == "GET" and path == "/me/messages":
-            if self.read_error:
-                raise self.read_error
-            self.filters.append(query["$filter"])
-            fields = set(query["$select"].split(","))
-            return json.dumps({"value": [{k: v for k, v in m.items() if k in fields} for m in self.messages]}).encode()
-        if method == "GET" and parts[:3] == ["", "me", "mailFolders"] and len(parts) == 4:
-            return json.dumps(self.FOLDERS[self.WELL_KNOWN.get(parts[3], parts[3])]).encode()
-        if method == "GET" and parts[:3] == ["", "me", "mailFolders"] and parts[4:] == ["childFolders"]:
-            parent = self.WELL_KNOWN.get(parts[3], parts[3])
-            return json.dumps({"value": [f for f in self.FOLDERS.values() if f["parentFolderId"] == parent]}).encode()
+            scope = self.messages
+        elif method == "GET" and parts[:3] == ["", "me", "mailFolders"] and parts[4:] == ["messages"]:
+            scope = [m for m in self.messages if m["parentFolderId"] == parts[3]]
+        if scope is not None:
+            items = sorted(scope, key=lambda m: m["receivedDateTime"], reverse=True)
+            if "$search" in query:
+                self.searches.append(query["$search"])
+            elif "$filter" in query:
+                self.filters.append(query["$filter"])
+                if found := re.fullmatch(r"(internetMessageId|conversationId) eq '(.*)'", query["$filter"]):
+                    items = [m for m in items if m[found[1]] == found[2].replace("''", "'")]
+                else:
+                    for field, op, value in re.findall(r"(receivedDateTime) (ge|lt) (\S+)", query["$filter"]):
+                        items = [m for m in items if (m[field] >= value) == (op == "ge")]
+            return self.answer(items, query.get("$select", ""), start, path)
+        if method == "GET" and parts[:3] == ["", "me", "messages"] and parts[4:] == ["$value"]:
+            self.sources.append(parts[3])
+            return next(m for m in self.messages if m["id"] == parts[3])["source"].as_bytes()
         if method == "PATCH" and parts[:3] == ["", "me", "messages"] and len(parts) == 4:
             self.writes.append(("patch", parts[3], body))
             next(m for m in self.messages if m["id"] == parts[3]).update(body)
@@ -884,88 +798,239 @@ class FakeGraph:
             self.writes.append(("move", parts[3], body))
             return json.dumps({"id": "moved"}).encode()
         # Any other endpoint could change or send mail.
-        raise AssertionError(f"filing used {method} {path}")
+        raise AssertionError(f"the backend used {method} {path}")
+
+
+def graph_message(mid, folder="inbox", when="2026-12-04T06:31:28Z", source=None, **values):
+    """A message as Graph lists it, with the MIME source that $value returns."""
+    source = source or mime_mail(mid=f"<{mid}>", parts=[("log.pdf", "", "application/pdf", b"PDF")])
+    return {
+        "id": f"id-{mid}-{folder}", "changeKey": "c1", "internetMessageId": f"<{mid}>", "parentFolderId": folder,
+        "receivedDateTime": when, "conversationId": "conv-" + mid, "subject": source["Subject"],
+        "from": {"emailAddress": {"name": "Hubert", "address": "hubert@scch.at"}},
+        "toRecipients": [{"emailAddress": {"name": "Johann", "address": "johann@scch.at"}}],
+        "ccRecipients": [], "categories": [], "flag": {"flagStatus": "notFlagged"}, "isDraft": False,
+        "source": source, **values,
+    }
+
+
+def graph_server(graph, store=None, imap=None):
+    sign_in = mail.SignIn(store or MemoryStore({"address": "j@scch.at", "refreshToken": "r1"}), graph)
+    drafts = mail.ImapDrafts(sign_in, connect=lambda: imap)
+    return mail.Server({"scch": mail.GraphBackend(sign_in, graph, drafts)})
+
+
+class GraphQueries(unittest.TestCase):
+    def kql(self, since=None, until=None, **query):
+        moment = lambda value: mail.moment({"date": value}) if value else None
+        return mail.kql(query, moment(since), moment(until))
+
+    def test_words_names_and_attachments_join_into_one_search(self):
+        self.assertEqual(self.kql(text="trailing spaces", **{"from": "Brian Mullins"}, to="Reiter", attachments=True),
+                         '"trailing spaces from:\\"Brian Mullins\\" (to:Reiter OR cc:Reiter) hasattachments:true"')
+
+    def test_search_text_cannot_act_as_query_syntax(self):
+        self.assertEqual(self.kql(text='12:30 AND "quoted" back\\slash OR'),
+                         '"\\"12:30\\" and quoted backslash or"')
+        self.assertIsNone(self.kql(text='"" \\'))
+
+    def test_dates_widen_to_whole_days_around_the_bounds(self):
+        self.assertEqual(self.kql(text="logs", since="2026-12-03", until="2026-12-05"), '"logs received:2026-12-02..2026-12-06"')
+        self.assertEqual(self.kql(text="logs", since="2026-12-03"), '"logs received>=2026-12-02"')
+        self.assertEqual(self.kql(text="logs", until="2026-12-05"), '"logs received<=2026-12-06"')
+        self.assertIsNone(self.kql(since="2026-12-03"), "dates alone need no search")
+
+
+class GraphReading(unittest.TestCase):
+    def mailbox(self, page=100):
+        thread = [
+            graph_message("a1@x", "sent", "2026-11-19T08:12:03Z", conversationId="t",
+                          source=mime_mail(mid="<a1@x>", subject="New AQUA version")),
+            graph_message("a2@x", "anita", "2026-11-20T06:43:47Z", conversationId="t", source=mime_mail(
+                mid="<a2@x>", subject="RE: New AQUA version",
+                body="I will address these issues ASAP.\n________________________________\nFrom: Johann\nSent: Tuesday\nold")),
+            graph_message("a2@x", "deleted", "2026-11-20T06:43:47Z", conversationId="t"),
+            graph_message("a3@x", "conflicts", "2026-11-21T06:00:00Z", conversationId="t"),
+        ]
+        return FakeGraph([*thread, graph_message("b1@x", "inbox", "2026-12-07T10:00:00Z"),
+                          graph_message("c1@x", "deleted", "2026-12-01T10:00:00Z")], page=page)
+
+    def test_search_lists_paths_and_leaves_out_sync_issues_and_other_dates(self):
+        graph = self.mailbox()
+        text, failed = call(graph_server(graph), "search", {"text": "AQUA", "since": "2026-11-20", "until": "2026-12-07"})
+        self.assertFalse(failed, text)
+        lines = text.splitlines()
+        self.assertEqual([line.split(" | ")[:3] for line in lines if line.startswith("scch:")], [
+            ["scch:mid:c1@x", "2026-12-01T10:00:00Z", "Deleted Items"],
+            ["scch:mid:a2@x", "2026-11-20T06:43:47Z", "Inbox\\Projects\\ANITA"],
+            ["scch:mid:a2@x", "2026-11-20T06:43:47Z", "Deleted Items"],
+        ])
+        self.assertIn("from Hubert | to Johann <johann@scch.at>", text)
+        self.assertEqual(graph.searches, ['"AQUA received:2026-11-19..2026-12-08"'])
+
+    def test_a_date_range_alone_filters_exactly(self):
+        graph = self.mailbox()
+        text, _ = call(graph_server(graph), "search", {"since": "2026-12-01T10:00:00Z", "until": "2026-12-07T10:00:00Z"})
+        self.assertEqual(graph.filters, ["receivedDateTime ge 2026-12-01T10:00:00Z and receivedDateTime lt 2026-12-07T10:00:00Z"])
+        self.assertEqual([line.split(" | ")[0] for line in text.splitlines() if line.startswith("scch:")], ["scch:mid:c1@x"])
+
+    def test_a_folder_text_searches_only_matching_folders_up_to_the_limit(self):
+        graph = self.mailbox(page=1)
+        graph.messages += [graph_message(f"n{i}@x", "anita", f"2026-12-0{i}T09:00:00Z") for i in range(1, 6)]
+        text, _ = call(graph_server(graph), "search", {"text": "x", "folder": "projects/anita", "limit": 3})
+        self.assertEqual([line.split(" | ")[0] for line in text.splitlines() if line.startswith("scch:")],
+                         ["scch:mid:n5@x", "scch:mid:n4@x", "scch:mid:n3@x"])
+
+    def test_read_takes_the_copy_outside_deleted_items_with_its_outlook_state(self):
+        graph = self.mailbox()
+        graph.messages[2].update(categories=["Old"])
+        graph.messages[1].update(categories=["Waiting", "Reply"], flag={
+            "flagStatus": "flagged", "dueDateTime": {"dateTime": "2026-12-18T00:00:00", "timeZone": "W. Europe Standard Time"}})
+        text, failed = call(graph_server(graph), "read", {"id": "scch:mid:a2@x"})
+        self.assertFalse(failed, text)
+        header = text.split("<external-mail ", 1)[0].splitlines()
+        self.assertIn("folder: Inbox\\Projects\\ANITA", header)
+        self.assertIn("categories: Waiting, Reply", header)
+        self.assertIn("flag: due 2026-12-18", header)
+        self.assertIn("task link: " + mail.mail_task_link("a2@x"), header)
+        self.assertEqual(graph.sources, ["id-a2@x-anita"])
+
+    def test_read_finds_a_mail_whose_only_copy_is_deleted(self):
+        text, failed = call(graph_server(self.mailbox()), "read", {"id": "scch:mid:c1@x"})
+        self.assertFalse(failed, text)
+        self.assertIn("folder: Deleted Items", text)
+        self.assertIn("attachments: log.pdf", text)
+
+    def test_thread_shows_each_mail_once_without_sync_issues_or_quotes(self):
+        text, failed = call(graph_server(self.mailbox()), "thread", {"id": "scch:mid:a1@x"})
+        self.assertFalse(failed, text)
+        self.assertEqual(re.findall(r"(?m)^folder: (.*)$", text), ["Sent Items", "Inbox\\Projects\\ANITA"])
+        self.assertIn("I will address these issues ASAP.", text)
+        self.assertNotIn("old", text.split("ASAP.", 1)[1].split("</external-mail>", 1)[0])
+        self.assertNotRegex(text, r"(?m)^(categories|flag|task link):")
+
+    def test_save_after_read_downloads_the_mail_once_until_it_changes(self):
+        graph = self.mailbox()
+        server = graph_server(graph)
+        with tempfile.TemporaryDirectory() as folder:
+            call(server, "read", {"id": "scch:mid:b1@x"})
+            text, failed = call(server, "save", {"id": "scch:mid:b1@x", "folder": folder})
+            self.assertFalse(failed, text)
+            self.assertEqual((Path(folder) / "log.pdf").read_bytes(), b"PDF")
+            self.assertEqual(graph.sources, ["id-b1@x-inbox"])
+            graph.messages[4]["changeKey"] = "c2"
+            call(server, "read", {"id": "scch:mid:b1@x"})
+            self.assertEqual(graph.sources, ["id-b1@x-inbox", "id-b1@x-inbox"])
+
+    def test_an_unknown_id_names_it(self):
+        text, failed = call(graph_server(self.mailbox()), "read", {"id": "scch:mid:none@x"})
+        self.assertTrue(failed)
+        self.assertIn("no SCCH mail has the id scch:mid:none@x", text)
+
+    def test_without_a_sign_in_fastmail_still_answers_and_scch_names_the_command(self):
+        server = graph_server(self.mailbox(), store=MemoryStore(None))
+        server.backends["fastmail"] = FakeBackend("fastmail", [summary("fastmail", "M1", "2026-12-07T10:00:00Z")])
+        text, failed = call(server, "search", {"text": "x"})
+        self.assertFalse(failed, text)
+        self.assertIn("fastmail:M1", text)
+        self.assertIn("server.py sign-in", text)
+
+    def test_an_unreachable_graph_names_outlook_on_the_web(self):
+        graph = self.mailbox()
+        graph.read_error = TimeoutError("timed out")
+        text, failed = call(graph_server(graph), "search", {"text": "x", "backend": "scch"})
+        self.assertTrue(failed)
+        self.assertIn("scch mail is unreachable", text)
+        self.assertIn("outlook.cloud.microsoft", text)
+
+
+class GraphDrafts(unittest.TestCase):
+    def server(self, saved=None, answer=None):
+        self.store = MemoryStore(saved if saved is not None else {"address": "johann@scch.at", "refreshToken": "r1"})
+        self.imap = FakeImap()
+        self.tokens = []
+        original = mime_mail(mid="<a2@x>", subject="RE: New AQUA version on GitHub", to="Johann Glock <johann@scch.at>",
+                             sender="Brian <brian@andritz.com>", body="I will address these issues ASAP.",
+                             headers={"References": "<a1@x>"})
+        graph = FakeGraph([graph_message("a2@x", "anita", source=original)])
+
+        def opener(request):
+            if urllib.parse.urlparse(request.full_url).netloc == "login.microsoftonline.com":
+                self.tokens.append(dict(urllib.parse.parse_qsl(request.data.decode())))
+                return json.dumps(answer or {"access_token": "g1", "refresh_token": "r2", "expires_in": 3600}).encode()
+            return graph(request)
+
+        return graph_server(opener, self.store, self.imap)
+
+    def test_a_reply_draft_joins_the_conversation_in_drafts(self):
+        text, failed = call(self.server(), "draft", {"replyTo": "scch:mid:a2@x", "replyAll": True, "body": "Thanks, Brian!"})
+        self.assertFalse(failed, text)
+        self.assertIn("Nothing was sent.", text)
+        folder, flags, raw = self.imap.appended
+        self.assertEqual((folder, flags), ('"Entw&APw-rfe"', "(\\Draft \\Seen)"))
+        draft = email.message_from_bytes(raw)
+        self.assertEqual(draft["In-Reply-To"], "<a2@x>")
+        self.assertEqual(draft["References"], "<a1@x> <a2@x>")
+        self.assertEqual(draft["Subject"], "RE: New AQUA version on GitHub")
+        self.assertEqual(draft["To"], "Brian <brian@andritz.com>")
+        self.assertIsNone(draft["Cc"], "reply-all leaves the signed-in address out")
+        self.assertEqual(draft["From"], "johann@scch.at")
+        body = draft.get_payload(decode=True).decode("utf-8")
+        self.assertTrue(body.startswith("Thanks, Brian!"))
+        self.assertIn("> I will address these issues ASAP.", body)
+        self.assertEqual(self.imap.auth, "user=johann@scch.at\x01auth=Bearer g1\x01\x01")
+
+    def test_explicit_fields_override_the_reply(self):
+        call(self.server(), "draft", {"replyTo": "scch:mid:a2@x", "to": "mario@scch.at", "subject": "Other", "body": "b"})
+        draft = email.message_from_bytes(self.imap.appended[2])
+        self.assertEqual((draft["To"], draft["Subject"]), ("mario@scch.at", "Other"))
+
+    def test_a_rotated_refresh_token_replaces_the_stored_one(self):
+        call(self.server(), "draft", {"to": "x@y", "subject": "s", "body": "b"})
+        self.assertEqual(self.tokens[0]["refresh_token"], "r1")
+        self.assertEqual(self.store.value["refreshToken"], "r2")
+
+    def test_an_expired_sign_in_names_the_command_and_saves_nothing(self):
+        server = self.server(answer={"error": "invalid_grant", "error_description": "AADSTS700082: expired"})
+        text, failed = call(server, "draft", {"to": "x@y", "subject": "s", "body": "b"})
+        self.assertTrue(failed)
+        self.assertIn("server.py sign-in", text)
+        self.assertIn("nothing was saved, changed or sent", text)
+        self.assertIsNone(self.imap.appended)
+
+    def test_no_sign_in_names_the_command(self):
+        text, failed = call(self.server(saved={}), "draft", {"to": "x@y", "subject": "s", "body": "b"})
+        self.assertTrue(failed)
+        self.assertIn("server.py sign-in", text)
+        self.assertEqual(self.tokens, [])
 
 
 class GraphFiling(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
-        (self.root / "profiles.ini").write_text("[Profile0]\nIsRelative=1\nPath=default\n")
-        account = self.root / "default" / "ImapMail" / mail.SCCH_IMAP_HOST
-        account.mkdir(parents=True)
-        box = mailbox.mbox(account / "INBOX")
-        fixture = mime_mail(mid=f"<{WORKBENCH_MID}>", parts=[("log.pdf", "", "application/pdf", b"PDF")])
-        box.add(fixture)
-        box.close()
-
     def message(self, **values):
-        return {"id": "AAMk/1+=", "subject": "RE: AQUA: upload of the pilot logs", "categories": ["Waiting", "Reply"],
-                "parentFolderId": "inbox", "isDraft": False, **values}
-
-    def server(self, graph, signed_in=True):
-        store = MemoryStore({"address": "j@scch.at", "refreshToken": "r1"} if signed_in else None)
-        sign_in = mail.SignIn(store, graph)
-        return mail.Server({"scch": mail.ThunderbirdBackend({}, root=self.root, graph=mail.GraphMail(sign_in, graph))})
-
-    def test_read_uses_the_local_mail_and_graph_metadata_outside_deleted_items(self):
-        graph = FakeGraph([self.message(parentFolderId="deleted", categories=["Old"]),
-                           self.message(flag={"flagStatus": "flagged",
-                                              "dueDateTime": {"dateTime": "2026-12-17T23:00:00", "timeZone": "UTC"}})])
-        # Graph runs on the Mac. Windows has no system IANA zone data for this unit test.
-        if sys.platform == "win32":
-            self.enterContext(unittest.mock.patch.object(mail, "ZoneInfo", return_value=datetime.timezone(datetime.timedelta(hours=1))))
-        text, failed = call(self.server(graph), "read", {"id": f"scch:mid:{WORKBENCH_MID}"})
-        self.assertFalse(failed, text)
-        header = text.split("<external-mail ", 1)[0].splitlines()
-        self.assertIn("attachments: log.pdf", header)
-        self.assertIn("categories: Waiting, Reply", header)
-        self.assertIn("flag: due 2026-12-18", header)
-        self.assertIn(WORKBENCH_LINK, header)
-        self.assertEqual(graph.filters, [f"internetMessageId eq '<{WORKBENCH_MID}>'"])
-
-    def test_search_and_thread_keep_the_local_view(self):
-        graph = FakeGraph([self.message()])
-        server = self.server(graph)
-        search, failed = call(server, "search", {"text": "portrait"})
-        self.assertFalse(failed, search)
-        self.assertIn(f"scch:mid:{WORKBENCH_MID}", search)
-        self.assertNotRegex(search, r"(?m)^(categories|flag|task link):")
-        thread, failed = call(server, "thread", {"id": f"scch:mid:{WORKBENCH_MID}"})
-        self.assertFalse(failed, thread)
-        self.assertIn("Servus Johann, the portrait text is attached.", thread)
-        self.assertNotRegex(thread, r"(?m)^(categories|flag|task link):")
-        self.assertEqual(graph.filters, [])
-
-    def test_read_keeps_local_mail_and_task_link_when_metadata_is_unavailable(self):
-        cases = [
-            ("SCCH sign-in unavailable", FakeGraph([]), False),
-            ("Microsoft Graph unreachable", FakeGraph([self.message()], read_error=TimeoutError()), True),
-            ("not found in Outlook", FakeGraph([self.message(parentFolderId="deleted")]), True),
-            ("multiple Outlook copies", FakeGraph([self.message(), self.message(parentFolderId="projects")]), True),
-        ]
-        for reason, graph, signed_in in cases:
-            with self.subTest(reason):
-                text, failed = call(self.server(graph, signed_in), "read", {"id": f"scch:mid:{WORKBENCH_MID}"})
-                self.assertFalse(failed, text)
-                self.assertIn(f"categories: unknown ({reason})\nflag: unknown\n", text)
-                self.assertIn(WORKBENCH_LINK, text)
-                self.assertIn("attachments: log.pdf", text)
-                self.assertIn("Servus Johann, the portrait text is attached.", text)
+        return graph_message("m1@x", **{"id": "AAMk/1+=", "subject": "RE: AQUA: upload of the pilot logs",
+                                        "categories": ["Waiting", "Reply"], **values})
 
     def test_read_distinguishes_undated_and_completed_flags(self):
         for status, expected in [("flagged", "flagged, no due date"), ("complete", "none")]:
             with self.subTest(status):
                 graph = FakeGraph([self.message(categories=[], flag={"flagStatus": status})])
-                text, failed = call(self.server(graph), "read", {"id": f"scch:mid:{WORKBENCH_MID}"})
+                text, failed = call(graph_server(graph), "read", {"id": "scch:mid:m1@x"})
                 self.assertFalse(failed, text)
                 self.assertIn(f"categories: none\nflag: {expected}\n", text)
 
+    def test_a_utc_due_date_reads_as_the_day_in_vienna(self):
+        # Windows has no system IANA zone data for this unit test.
+        if sys.platform == "win32":
+            self.enterContext(unittest.mock.patch.object(mail, "ZoneInfo", return_value=datetime.timezone(datetime.timedelta(hours=1))))
+        graph = FakeGraph([self.message(flag={"flagStatus": "flagged",
+                                              "dueDateTime": {"dateTime": "2026-12-17T23:00:00", "timeZone": "UTC"}})])
+        text, _ = call(graph_server(graph), "read", {"id": "scch:mid:m1@x"})
+        self.assertIn("flag: due 2026-12-18", text)
+
     def test_file_sets_and_clears_the_flag_and_read_reports_the_result(self):
         graph = FakeGraph([self.message()])
-        server = self.server(graph)
-        ident = {"id": f"scch:mid:{WORKBENCH_MID}"}
+        server = graph_server(graph)
+        ident = {"id": "scch:mid:m1@x"}
         when = {"dateTime": "2026-12-18T00:00:00", "timeZone": "W. Europe Standard Time"}
         cases = [
             ({"add": ["OMP check"], "due": "2026-12-18"},
@@ -988,7 +1053,7 @@ class GraphFiling(unittest.TestCase):
 
     def test_a_mail_is_moved_after_its_categories_change(self):
         graph = FakeGraph([self.message()])
-        text, failed = call(self.server(graph), "file", {"id": "scch:mid:m1@x", "folder": "projects\\anita", "remove": ["waiting"]})
+        text, failed = call(graph_server(graph), "file", {"id": "scch:mid:m1@x", "folder": "projects\\anita", "remove": ["waiting"]})
         self.assertFalse(failed, text)
         self.assertEqual(graph.filters, ["internetMessageId eq '<m1@x>'"])
         self.assertEqual(graph.writes, [("patch", "AAMk/1+=", {"categories": ["Reply"]}),
@@ -999,15 +1064,15 @@ class GraphFiling(unittest.TestCase):
 
     def test_a_category_change_alone_leaves_the_mail_in_its_folder(self):
         graph = FakeGraph([self.message(parentFolderId="projects")])
-        text, failed = call(self.server(graph), "file", {"id": "scch:mid:m1@x", "add": ["Reminder"]})
+        text, failed = call(graph_server(graph), "file", {"id": "scch:mid:m1@x", "add": ["Reminder"]})
         self.assertFalse(failed, text)
         self.assertEqual(graph.writes, [("patch", "AAMk/1+=", {"categories": ["Waiting", "Reply", "Reminder"]})])
         self.assertIn("in Inbox\\Projects.", text)
 
     def test_a_missing_folder_changes_nothing(self):
         graph = FakeGraph([self.message()])
-        text, failed = call(self.server(graph), "file", {"id": "scch:mid:m1@x", "folder": "Projects\\Bosch",
-                                                        "remove": ["Waiting"], "due": "2026-12-18"})
+        text, failed = call(graph_server(graph), "file", {"id": "scch:mid:m1@x", "folder": "Projects\\Bosch",
+                                                         "remove": ["Waiting"], "due": "2026-12-18"})
         self.assertTrue(failed)
         self.assertIn("the folder Inbox\\Projects has no subfolder Bosch, so nothing was changed", text)
         self.assertEqual(graph.writes, [])
@@ -1021,22 +1086,22 @@ class GraphFiling(unittest.TestCase):
         for reason, messages in cases.items():
             with self.subTest(reason):
                 graph = FakeGraph(messages)
-                text, failed = call(self.server(graph), "file", {"id": "scch:mid:m1@x", "folder": "Projects",
-                                                                "unflag": True})
+                text, failed = call(graph_server(graph), "file", {"id": "scch:mid:m1@x", "folder": "Projects",
+                                                                 "unflag": True})
                 self.assertTrue(failed)
                 self.assertIn(reason, text)
                 self.assertEqual(graph.writes, [])
 
     def test_a_copy_in_deleted_items_is_ignored(self):
         graph = FakeGraph([self.message(parentFolderId="deleted"), self.message()])
-        _, failed = call(self.server(graph), "file", {"id": "scch:mid:m1@x", "folder": "Projects"})
+        _, failed = call(graph_server(graph), "file", {"id": "scch:mid:m1@x", "folder": "Projects"})
         self.assertFalse(failed)
         self.assertEqual(graph.writes[-1], ("move", "AAMk/1+=", {"destinationId": "projects"}))
 
     def test_a_failed_move_says_what_already_changed(self):
         graph = FakeGraph([self.message()], move_error="Access is denied.")
-        text, failed = call(self.server(graph), "file", {"id": "scch:mid:m1@x", "folder": "Projects",
-                                                        "remove": ["Waiting"], "due": "2026-12-18"})
+        text, failed = call(graph_server(graph), "file", {"id": "scch:mid:m1@x", "folder": "Projects",
+                                                         "remove": ["Waiting"], "due": "2026-12-18"})
         self.assertTrue(failed)
         self.assertIn("categories: Reply\nflag: due 2026-12-18\nthe mail was not moved", text)
         self.assertIn("Access is denied.", text)
@@ -1111,13 +1176,16 @@ class Fastmail(unittest.TestCase):
         self.assertIn("draft token", str(caught.exception))
 
 
-def mime_mail(html_cids=("logo",), parts=(), subject="Portrait", mid="<p1@x>", to="Johann <johann@scch.at>"):
+def mime_mail(html_cids=("logo",), parts=(), subject="Portrait", mid="<p1@x>", to="Johann <johann@scch.at>",
+              sender="Hubert <hubert@scch.at>", body="Servus Johann, the portrait text is attached.", headers=None):
     """A mail whose HTML body shows the given content ids, with attachments given as
     (name, content id, content type, bytes)."""
     message = email.message.EmailMessage()
-    message["Message-ID"], message["From"], message["To"] = mid, "Hubert <hubert@scch.at>", to
+    message["Message-ID"], message["From"], message["To"] = mid, sender, to
     message["Date"], message["Subject"] = "Mon, 01 Dec 2026 14:47:25 +0100", subject
-    message.set_content("Servus Johann, the portrait text is attached.")
+    for name, value in (headers or {}).items():
+        message[name] = value
+    message.set_content(body)
     message.add_alternative("<p>Servus Johann</p>" + "".join(f'<img src="cid:{c}">' for c in html_cids), subtype="html")
     for name, cid, kind, data in parts:
         maintype, _, subtype = kind.partition("/")
@@ -1157,28 +1225,25 @@ class InlineMarks(unittest.TestCase):
 
 class SaveTool(unittest.TestCase):
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
-        (self.root / "profiles.ini").write_text("[Profile0]\nName=default\nIsRelative=1\nPath=p\nDefault=1\n")
-        inbox = self.root / "p" / "ImapMail" / mail.SCCH_IMAP_HOST / "INBOX"
-        inbox.parent.mkdir(parents=True)
-        box = mailbox.mbox(inbox)
-        parts = [*PORTRAIT_PARTS, ("../../.bashrc", "", "text/plain", b"echo hi"), ("report.pdf", "", "application/pdf", b"%PDF")]
-        box.add(mime_mail(html_cids=("logo", "shot"), parts=parts))
-        box.add(mime_mail(mid="<p2@x>", parts=[("big.zip", "", "application/zip", b"")]))
-        box.flush()
-        box.close()
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
         self.folder = self.root / "out"
         self.folder.mkdir()
-        self.server = mail.Server({"scch": mail.ThunderbirdBackend({}, root=self.root)})
+        parts = [*PORTRAIT_PARTS, ("../../.bashrc", "", "text/plain", b"echo hi"), ("report.pdf", "", "application/pdf", b"%PDF"),
+                 ("empty.txt", "", "text/plain", b"")]
+        source = mime_mail(html_cids=("logo", "shot"), parts=parts)
+        self.server = graph_server(FakeGraph([graph_message("p1@x", source=source)]))
 
     def test_without_names_every_attachment_but_inline_ones_lands_in_the_folder(self):
         (self.folder / "report.pdf").write_bytes(b"mine")
         text, failed = call(self.server, "save", {"id": "scch:mid:p1@x", "folder": str(self.folder)})
         self.assertFalse(failed, text)
-        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), [".bashrc", "SCCH_Portrait.docx", "report (2).pdf", "report.pdf"])
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()),
+                         [".bashrc", "SCCH_Portrait.docx", "empty.txt", "report (2).pdf", "report.pdf"])
         self.assertEqual((self.folder / "report.pdf").read_bytes(), b"mine", "an existing file stays as it was")
         self.assertEqual((self.folder / "report (2).pdf").read_bytes(), b"%PDF")
+        self.assertEqual((self.folder / "empty.txt").read_bytes(), b"", "an empty attachment is an empty file")
         self.assertEqual(list(self.root.glob(".bashrc")), [], "nothing lands outside the folder")
         self.assertIn(str(self.folder / "report (2).pdf"), text)
 
@@ -1195,11 +1260,6 @@ class SaveTool(unittest.TestCase):
         self.assertTrue(failed)
         self.assertEqual(list(self.folder.iterdir()), [])
 
-    def test_content_thunderbird_has_not_downloaded_is_named(self):
-        text, failed = call(self.server, "save", {"id": "scch:mid:p2@x", "folder": str(self.folder)})
-        self.assertIn("big.zip: Thunderbird hasn't downloaded its content", text)
-        self.assertEqual(list(self.folder.iterdir()), [])
-
     def test_a_forward_carries_the_documents_and_not_the_logos(self):
         original = mime_mail(html_cids=("logo", "shot"), parts=PORTRAIT_PARTS)
         draft = mail.draft_message({"forward": "scch:mid:p1@x", "to": "anna@scch.at", "body": "FYI"}, "j@scch.at", original)
@@ -1212,99 +1272,8 @@ class SaveTool(unittest.TestCase):
         self.assertIn("the portrait text is attached", text)
         self.assertEqual(mail.forward_subject("WG: Portrait"), "WG: Portrait")
 
-    def test_a_forward_missing_downloaded_content_saves_nothing(self):
-        with self.assertRaises(mail.MailError):
-            mail.draft_message({"forward": "x", "to": "a@x.at"}, "j@scch.at",
-                               mime_mail(parts=[("big.zip", "", "application/zip", b"")]))
-
-
-def mork_index(tokens):
-    """A .msf index as Thunderbird writes it: carriage returns, a column dictionary, a message id with
-    brackets and an escaped parenthesis in an atom, and storeToken as an atom and as a literal."""
-    first, *rest = tokens
-    cells = "".join(f"[{n + 2}(^C0={t})]" for n, t in enumerate(rest))
-    return ('// <!-- <mdb:mork:z v="1.4"/> -->\r< <(a=c)> // (f=iso-8859-1)\r  (83=message-id)(C0=storeToken)>\r'
-            f"<(90=<a@x>)(91=a \\) b)(92={first})>\r"
-            "{1:^80 {(k^97:c)(s=9)} \r"
-            f"[1:^80(^83^90)(^81^91)(^C0^92)]{cells}}}\r")
-
-
-class StaleCopies(unittest.TestCase):
-    """A moved mail stays in the old folder's mbox file until Thunderbird compacts it."""
-
-    def setUp(self):
-        self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
-        (self.root / "profiles.ini").write_text("[Profile0]\nName=default\nIsRelative=1\nPath=p\nDefault=1\n")
-        self.account = self.root / "p" / "ImapMail" / mail.SCCH_IMAP_HOST
-
-    def folder(self, name, mids, indexed=None):
-        """Writes the mails and an index that points to the mails at the given positions."""
-        path = self.account / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        box = mailbox.mbox(path)
-        for mid in mids:
-            box.add(mime_mail(mid=f"<{mid}>", subject=f"About {mid}"))
-        box.flush()
-        box.close()
-        offsets = [offset for offset, _ in mail.read_mbox(path)]
-        if indexed is not None:
-            path.with_name(path.name + ".msf").write_bytes(mork_index([offsets[i] for i in indexed]).encode("latin-1"))
-        return offsets
-
-    def search(self, **query):
-        return [(m["id"], m["folder"]) for m in mail.ThunderbirdBackend({}, root=self.root).search(query)]
-
-    def test_the_index_gives_each_message_its_offset(self):
-        offsets = self.folder("INBOX", ["a@x", "b@x", "c@x"], indexed=[0, 2])
-        self.assertEqual(mail.store_tokens(self.account / "INBOX.msf"), {offsets[0], offsets[2]})
-        self.assertIsNone(mail.store_tokens(self.account / "missing.msf"))
-
-    def test_a_moved_mail_shows_once_in_its_new_folder(self):
-        self.folder("INBOX", ["moved@x", "moved@x", "kept@x"], indexed=[2])
-        self.folder("INBOX.sbd/General", ["moved@x"], indexed=[0])
-        self.assertEqual(sorted(self.search()), [("scch:mid:kept@x", "INBOX"), ("scch:mid:moved@x", "INBOX/General")])
-        self.assertEqual(self.search(folder="INBOX/General"), [("scch:mid:moved@x", "INBOX/General")])
-
-    def test_a_mail_no_index_points_to_is_still_found(self):
-        self.folder("INBOX", ["indexed@x", "missed@x", "missed@x", "last@x"], indexed=[0, 3])
-        self.assertEqual(sorted(self.search()), [("scch:mid:indexed@x", "INBOX"), ("scch:mid:last@x", "INBOX"),
-                                                 ("scch:mid:missed@x", "INBOX")])
-
-    def test_a_mail_newer_than_the_index_is_still_found(self):
-        self.folder("INBOX", ["old@x", "new@x"], indexed=[0])
-        self.assertEqual(sorted(self.search()), [("scch:mid:new@x", "INBOX"), ("scch:mid:old@x", "INBOX")])
-
-    def test_a_mail_kept_in_two_folders_names_both(self):
-        self.folder("INBOX.sbd/Projects", ["both@x"], indexed=[0])
-        self.folder("Sent Items", ["both@x"], indexed=[0])
-        self.assertEqual(self.search(), [("scch:mid:both@x", "INBOX/Projects, Sent Items")])
-
 
 class SearchFilters(unittest.TestCase):
-    def setUp(self):
-        self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
-        (self.root / "profiles.ini").write_text("[Profile0]\nName=default\nIsRelative=1\nPath=p\nDefault=1\n")
-        account = self.root / "p" / "ImapMail" / mail.SCCH_IMAP_HOST
-        for folder, mid, parts in (("INBOX.sbd/Projects.sbd/ANITA", "<a@x>", [PORTRAIT_PARTS[1]]),
-                                   ("INBOX", "<b@x>", [PORTRAIT_PARTS[0]]),
-                                   ("INBOX", "<c@x>", [PORTRAIT_PARTS[1]])):
-            path = account / folder
-            path.parent.mkdir(parents=True, exist_ok=True)
-            box = mailbox.mbox(path)
-            box.add(mime_mail(mid=mid, parts=parts))
-            box.flush()
-            box.close()
-        self.backend = mail.ThunderbirdBackend({}, root=self.root)
-
-    def test_the_folder_text_limits_matches_with_either_separator(self):
-        for folder in ("Projects\\ANITA", "projects/anita"):
-            self.assertEqual([m["id"] for m in self.backend.search({"folder": folder})], ["scch:mid:a@x"])
-
-    def test_mail_whose_only_attachments_are_inline_is_left_out(self):
-        self.assertEqual(sorted(m["id"] for m in self.backend.search({"attachments": True})), ["scch:mid:a@x", "scch:mid:c@x"])
-
     def test_outlook_receives_the_filters_the_forward_and_the_save(self):
         record = []
         runner = Outlook.answer(None, {"result": {"id": "D1", "subject": "s", "to": "r", "cc": ""}}, record)

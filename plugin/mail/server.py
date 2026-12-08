@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Local MCP server that lets agents search, read, save attachments of and draft mail, and never send it.
+"""Local MCP server that lets agents search, read, file, save attachments of and draft mail, and never send it.
 
 Backends:
-  scch      on Windows, classic Outlook through COM, run by outlook.ps1. Elsewhere,
-            Thunderbird's local copy of the SCCH mailbox for reading, and a sign-in of its own
-            (`server.py sign-in`) for IMAP drafts and for Outlook categories, flags and filing over Microsoft Graph
+  scch      on Windows, classic Outlook through COM, run by outlook.ps1. Elsewhere, the SCCH
+            mailbox through Microsoft Graph and IMAP drafts, both with a sign-in of the server's
+            own (`server.py sign-in`)
   fastmail  Fastmail over JMAP: private mail, the accounts Fastmail fetches and the imported AAU
             mailbox. Reading uses a token that may only read mail. Drafts use a second token that
             may write mail but has no permission to send it.
 
 Configuration, all optional: ~/.config/omp-mail/config.json (or OMP_MAIL_CONFIG) with
-fastmailTokenFile, fastmailDraftTokenFile, fastmailAddresses, serviceAddresses and thunderbirdProfile.
+fastmailTokenFile, fastmailDraftTokenFile, fastmailAddresses and serviceAddresses.
 """
 
 import base64
@@ -25,14 +25,12 @@ import time
 import urllib.parse
 import webbrowser
 from collections.abc import Callable
-import configparser
 import datetime
 import email
 import email.message
 import email.errors
 import email.headerregistry
 import email.header
-import email.parser
 import email.utils
 import fnmatch
 import mimetypes
@@ -56,7 +54,6 @@ SESSION_URL = "https://api.fastmail.com/jmap/session"
 JMAP_CORE = "urn:ietf:params:jmap:core"
 JMAP_MAIL = "urn:ietf:params:jmap:mail"
 BODY_LIMIT = 20000
-HEADERS = email.parser.BytesHeaderParser()
 SCCH_IMAP_HOST = "outlook.office365.com"
 # The LIST attributes that name the Drafts and Deleted Items folders in any language (RFC 6154).
 DRAFTS_FLAG = "\\drafts"
@@ -301,121 +298,10 @@ class OutlookBackend:
         return native
 
 
-# --- scch elsewhere: Thunderbird's local copy -----------------------------------------------
-
-def read_mbox(path: Path):
-    """Yields the offset and bytes of each mail of an mbox file without opening it for writing,
-    because Thunderbird owns it. The offset is where the mail's "From " line starts."""
-    lines: list[bytes] = []
-    position, start = 0, 0
-    with path.open("rb") as handle:
-        for line in handle:
-            if line.startswith(b"From "):
-                if lines:
-                    yield start, b"".join(lines)
-                    lines = []
-                start = position
-            else:
-                # mbox escapes a body line that starts with "From " as ">From ".
-                lines.append(line[1:] if line.startswith(b">From ") else line)
-            position += len(line)
-    if lines:
-        yield start, b"".join(lines)
-
-
-def mork_parenthesis(text: str, start: int) -> tuple[str, int]:
-    """The content of the Mork cell or atom that opens at start, and the position after it.
-    A backslash escapes the next character, so a value may contain ) and >."""
-    parts, i = [], start + 1
-    while i < len(text) and text[i] != ")":
-        if text[i] == "\\" and i + 1 < len(text):
-            i += 1
-            if text[i] in "\r\n":  # a line continuation, not part of the value
-                i += 1
-                continue
-        parts.append(text[i])
-        i += 1
-    return "".join(parts), i + 1
-
-
-def store_tokens(index: Path) -> set[int] | None:
-    """The mbox offsets that Thunderbird's .msf index gives its messages as storeToken. A copy of a
-    moved or deleted mail stays in the mbox file until Thunderbird compacts the folder, but no message
-    of the index points to it. None when the index is missing or names no offsets."""
-    try:
-        text = index.read_bytes().decode("latin-1")
-    except OSError:
-        return None
-    columns, atoms, cells = {}, {}, []
-    in_dict = in_columns = False
-    i = 0
-    while i < len(text):
-        if text.startswith("<(a=c)>", i):
-            in_columns, i = True, i + 7
-            continue
-        char = text[i]
-        if char == "/" and text.startswith("//", i):
-            # Thunderbird ends Mork lines with a carriage return alone.
-            end = re.compile(r"[\r\n]").search(text, i)
-            i = end.start() if end else len(text)
-            continue
-        if char == "<":
-            in_dict, in_columns = True, False
-        elif char == ">":
-            in_dict = in_columns = False
-        elif char == "(":
-            body, i = mork_parenthesis(text, i)
-            if in_dict:
-                key, _, value = body.partition("=")
-                (columns if in_columns else atoms)[key.upper()] = value
-            else:
-                cells.append(body)
-            continue
-        i += 1
-    names = {"STORETOKEN"} | {key for key, name in columns.items() if name == "storeToken"}
-    tokens = set()
-    for cell in cells:
-        match = re.match(r"\^?([^=^]+)([=^])(.*)$", cell, re.DOTALL)
-        if not match or match[1].upper() not in names:
-            continue
-        value = atoms.get(match[3].upper(), "") if match[2] == "^" else match[3]
-        if value.isdigit():
-            tokens.add(int(value))
-    return tokens or None
-
-
-def indexed(offset: int, tokens: set[int] | None) -> bool:
-    """Whether Thunderbird's index points to the mail at this offset. Thunderbird appends new mail at
-    the end and indexes it soon after, so an offset past the last indexed one counts as indexed, and so
-    does every mail of a folder whose index can't be read."""
-    return tokens is None or offset in tokens or offset > max(tokens)
-
-
-def thunderbird_root() -> Path:
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Thunderbird"
-    if sys.platform == "win32":
-        return Path(os.environ.get("APPDATA", "")) / "Thunderbird"
-    return Path.home() / ".thunderbird"
-
-
-def thunderbird_profiles(root: Path) -> list[Path]:
-    """Every profile that profiles.ini names, the default one first."""
-    parser = configparser.ConfigParser()
-    if not parser.read(root / "profiles.ini", encoding="utf-8"):
-        return []
-    found = []
-    for section in parser.sections():
-        if not section.startswith("Profile") or "Path" not in parser[section]:
-            continue
-        entry = parser[section]
-        path = root / entry["Path"] if entry.get("IsRelative", "1") == "1" else Path(entry["Path"])
-        found.insert(0 if entry.get("Default") == "1" else len(found), path)
-    return found
-
+# --- MIME: the parsed mail that the Mac reads from Graph and builds drafts from -------------
 
 def unfold(value: object) -> str:
-    """Headers read from mbox keep their folding line breaks, which a new header must not carry."""
+    """Raw headers keep their folding line breaks, which a new header must not carry."""
     return re.sub(r"\r?\n[ \t]*", " ", str(value))
 
 
@@ -470,188 +356,6 @@ def listed_attachments(attachments: list[dict]) -> list[dict]:
     """Attachments as tools show them, without their MIME parts."""
     return [{k: v for k, v in a.items() if k != "part"} for a in attachments]
 
-
-class ThunderbirdBackend:
-    """Reads Thunderbird's offline copy of SCCH mail. Outlook metadata and filing use Graph, and
-    drafts use IMAP. Both online routes share the server's own sign-in."""
-
-    name = "scch"
-
-    def __init__(self, config: dict, root: Path | None = None, drafts: "ImapDrafts | None" = None,
-                 graph: "GraphMail | None" = None):
-        self.profile = config.get("thunderbirdProfile")
-        self.root = root or thunderbird_root()
-        self.drafts = drafts or ImapDrafts()
-        self.graph = graph or GraphMail(self.drafts.sign_in)
-
-    def account(self) -> Path:
-        profiles = [Path(os.path.expanduser(self.profile))] if self.profile else thunderbird_profiles(self.root)
-        for profile in profiles:
-            folder = profile / "ImapMail" / SCCH_IMAP_HOST
-            if folder.is_dir():
-                return folder
-        raise Unreachable(f"Thunderbird has no copy of the SCCH mailbox ({SCCH_IMAP_HOST}) in {self.root}")
-
-    def folders(self) -> list[tuple[str, Path]]:
-        account = self.account()
-        found = []
-        for path in sorted(account.rglob("*")):
-            if path.is_file() and not path.suffix and path.stat().st_size:
-                relative = path.relative_to(account)
-                name = "/".join(part.removesuffix(".sbd") for part in relative.parts)
-                found.append((name, path))
-        return found
-
-    def messages(self):
-        """Each mail once, with the folders that hold it. A moved mail stays in its old folder's mbox
-        file until Thunderbird compacts it, and the index of that folder no longer points to it. So a
-        mail shows the folders whose index points to it, and the folders of every copy when no index
-        does: Thunderbird's index can also miss a mail that is still on the server, so no mail is ever
-        left out."""
-        found, folders = {}, self.folders()
-        for name, path in folders:
-            tokens = store_tokens(path.with_name(path.name + ".msf"))
-            for offset, raw in read_mbox(path):
-                mid = header(HEADERS.parsebytes(raw), "Message-ID").strip("<>")
-                copy = found.setdefault(mid or (name, offset), {"live": [], "all": [], "pick": None})
-                live = indexed(offset, tokens)
-                copy["all"].append(name)
-                if live:
-                    copy["live"].append(name)
-                # The first indexed copy, else the latest download.
-                if copy["pick"] is None or (live and not copy["pick"][2]) or not (live or copy["pick"][2]):
-                    copy["pick"] = (path, offset, live)
-        picks = {}
-        for copy in found.values():
-            path, offset, _ = copy["pick"]
-            picks.setdefault(path, {})[offset] = ", ".join(dict.fromkeys(copy["live"] or copy["all"]))
-        for _, path in folders:
-            wanted = picks.get(path, {})
-            for offset, raw in read_mbox(path) if wanted else ():
-                if offset in wanted:
-                    yield wanted[offset], email.message_from_bytes(raw)
-
-    def summary(self, folder: str, message) -> dict:
-        sender = email.utils.parseaddr(header(message, "From"))
-        try:
-            date = email.utils.parsedate_to_datetime(header(message, "Date")).isoformat()
-        except (TypeError, ValueError):
-            date = ""
-        return {
-            "id": "scch:mid:" + header(message, "Message-ID").strip("<>"),
-            "folder": folder,
-            "date": date,
-            "from": sender[0] or sender[1],
-            "fromAddress": sender[1],
-            "to": header(message, "To"),
-            "cc": header(message, "Cc"),
-            "subject": header(message, "Subject"),
-        }
-
-    def mail(self, folder: str, message) -> dict:
-        body, attachments = message_text(message)
-        found = self.summary(folder, message)
-        found.update(body=body[:BODY_LIMIT], truncated=len(body) > BODY_LIMIT, attachments=listed_attachments(attachments))
-        return found
-
-    def search(self, query: dict) -> list[dict]:
-        words = [w.lower() for w in (query.get("text") or "").split()]
-        since = moment({"date": query["since"]}) if query.get("since") else None
-        until = moment({"date": query["until"]}) if query.get("until") else None
-        found = []
-        for folder, message in self.messages():
-            if query.get("folder") and not folder_matches(folder, query["folder"]):
-                continue
-            if query.get("from") and query["from"].lower() not in header(message, "From").lower():
-                continue
-            recipients = (header(message, "To") + " " + header(message, "Cc")).lower()
-            if query.get("to") and query["to"].lower() not in recipients:
-                continue
-            summary = self.summary(folder, message)
-            when = moment(summary)
-            if (since and when < since) or (until and when >= until):
-                continue
-            if words or query.get("attachments"):
-                text, attachments = message_text(message)
-                if words and not all(w in (summary["subject"] + "\n" + text).lower() for w in words):
-                    continue
-                if query.get("attachments") and not has_document(attachments):
-                    continue
-            found.append(summary)
-        found.sort(key=moment, reverse=True)
-        return found[: int(query.get("limit") or 20)]
-
-    def find(self, native: str):
-        wanted = native.removeprefix("mid:")
-        for folder, message in self.messages():
-            if header(message, "Message-ID").strip("<>") == wanted:
-                return folder, message
-        raise MailError(f"no mail with Message-ID {wanted} in Thunderbird's copy")
-
-    def read(self, native: str) -> dict:
-        folder, message = self.find(native)
-        return {**self.mail(folder, message), "internetId": message.get("Message-ID", "")}
-
-    def filing_metadata(self, native: str) -> dict:
-        return self.graph.metadata(native)
-
-    def thread(self, native: str) -> list[dict]:
-        folder, first = self.find(native)
-        ids = {native.removeprefix("mid:")}
-        ids.update(i.strip("<>") for i in header(first, "References").split())
-        members, changed = {}, True
-        # A conversation is every mail whose own id or references meet the ids found so far.
-        while changed:
-            changed = False
-            for name, message in self.messages():
-                own = header(message, "Message-ID").strip("<>")
-                related = {i.strip("<>") for i in (header(message, "References") + " " + header(message, "In-Reply-To")).split()}
-                if own not in members and (own in ids or related & ids):
-                    members[own] = self.mail(name, message)
-                    if not ({own} | related) <= ids:
-                        ids |= {own} | related
-                        changed = True
-        return sorted(members.values(), key=moment)
-
-    def draft(self, args: dict) -> dict:
-        original = None
-        given = args.get("replyTo") or args.get("forward")
-        if given:
-            backend, native = split_id(given)
-            if backend != self.name:
-                raise MailError("a reply or forward in SCCH Drafts needs the id of an SCCH mail")
-            original = self.find(native)[1]
-        replaces = None
-        if args.get("replaces"):
-            backend, replaces = split_id(args["replaces"])
-            if backend != self.name:
-                raise MailError("only SCCH drafts can be replaced")
-        return self.drafts.save(args, original, replaces)
-
-    def discard(self, native: str) -> dict:
-        return self.drafts.discard(native)
-
-    def file(self, native: str, parts: list[str] | None, add: list[str], remove: list[str],
-             due: str | None, unflag: bool) -> dict:
-        return self.graph.file(native, parts, add, remove, due, unflag)
-
-    def save(self, native: str, items: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
-        parts = message_text(self.find(native)[1])[1]
-        missing = []
-        for attachment, path in items:
-            payload = parts[attachment["ref"]]["part"].get_payload(decode=True)
-            # Thunderbird keeps a mail without the content of parts it hasn't downloaded.
-            if not payload:
-                missing.append((attachment, "Thunderbird hasn't downloaded its content"))
-                continue
-            write_new(path, payload)
-        return missing
-
-    def freshness(self) -> str:
-        """Thunderbird updates its copy only while it runs, so agents need to know how old it is."""
-        written = max(path.stat().st_mtime for _, path in self.folders())
-        stamp = datetime.datetime.fromtimestamp(written).astimezone().isoformat(timespec="minutes")
-        return f"scch: Thunderbird's copy of the SCCH mailbox was last updated {stamp}"
 
 
 # --- scch writes elsewhere: IMAP drafts and Graph filing with a sign-in of the server's own -
@@ -847,10 +551,6 @@ def draft_message(args: dict, address: str, original=None) -> email.message.Emai
     if original is not None and args.get("forward"):
         text, attachments = message_text(original)
         forwarded = [a for a in attachments if not a["inline"]]
-        missing = [a["name"] for a in forwarded if not a["part"].get_payload(decode=True)]
-        if missing:
-            raise MailError(f"Thunderbird hasn't downloaded {', '.join(missing)}, so the forward would lack them. "
-                            "Nothing was saved.")
         subject = forward_subject(header(original, "Subject"))
         body += forwarded_text(header(original, "From"), header(original, "Date"), header(original, "Subject"),
                                header(original, "To"), header(original, "Cc"), text)
@@ -895,7 +595,7 @@ def draft_message(args: dict, address: str, original=None) -> email.message.Emai
 
 class SignIn:
     """The server's own SCCH sign-in. One refresh token yields an access token per scope, so IMAP
-    drafts and Graph filing share it."""
+    drafts and Graph share it."""
 
     def __init__(self, store=None, opener: Opener = open_url):
         self.store = store or Keychain()
@@ -926,8 +626,8 @@ class ImapDrafts:
     """Saves, replaces and discards drafts in the SCCH mailbox's Drafts folder. Discarding moves a
     draft to Deleted Items. It never touches another folder's mail."""
 
-    def __init__(self, store=None, opener: Opener = open_url, connect: Callable[[], imaplib.IMAP4] | None = None):
-        self.sign_in = SignIn(store, opener)
+    def __init__(self, sign_in: SignIn, connect: Callable[[], imaplib.IMAP4] | None = None):
+        self.sign_in = sign_in
         self.connect = connect or (lambda: imaplib.IMAP4_SSL(SCCH_IMAP_HOST, 993, ssl_context=ssl.create_default_context(),
                                                              timeout=LOCAL_TIMEOUT))
 
@@ -1015,22 +715,76 @@ class ImapDrafts:
         return self.session(work)
 
 
-class GraphMail:
-    """Reads Outlook categories and flags that Exchange IMAP does not expose, and files mail.
-    It only looks up messages and folders, patches categories and flags, and moves mail."""
+# The fields a search result needs, and those a single mail needs beside its MIME source.
+SUMMARY_FIELDS = "id,internetMessageId,parentFolderId,receivedDateTime,from,toRecipients,ccRecipients,subject"
+COPY_FIELDS = "id,changeKey,internetMessageId,parentFolderId,receivedDateTime,conversationId,categories,flag,isDraft,subject"
+KQL_PLAIN = re.compile(r"[\w.@'-]+")
 
-    def __init__(self, sign_in: SignIn, opener: Opener = open_url):
-        self.sign_in = sign_in
+
+def kql_term(value: str) -> str:
+    """One word or name as a KQL term that can't act as syntax. Quotes and backslashes are dropped,
+    AND, OR and NOT are lowercased so they stay words, and a value with anything beyond letters,
+    digits and .@'- becomes an exact phrase. An empty result means there is no term."""
+    value = value.replace('"', "").replace("\\", "").strip()
+    if value in ("AND", "OR", "NOT"):
+        return value.lower()
+    return value if not value or KQL_PLAIN.fullmatch(value) else f'\\"{value}\\"'
+
+
+def kql(query: dict, since: datetime.datetime | None, until: datetime.datetime | None) -> str | None:
+    """The search as one quoted KQL value, or None when it has no words, names or attachment filter.
+    KQL compares whole days, so the day range is one day wider on each side and the caller applies
+    the exact bounds."""
+    terms = [t for t in (kql_term(w) for w in (query.get("text") or "").split()) if t]
+    if sender := kql_term(query.get("from") or ""):
+        terms.append(f"from:{sender}")
+    if recipient := kql_term(query.get("to") or ""):
+        terms.append(f"(to:{recipient} OR cc:{recipient})")
+    if query.get("attachments"):
+        terms.append("hasattachments:true")
+    if not terms:
+        return None
+    first = (since - datetime.timedelta(days=1)).date() if since else None
+    last = (until + datetime.timedelta(days=1)).date() if until else None
+    if first and last:
+        terms.append(f"received:{first}..{last}")
+    elif first:
+        terms.append(f"received>={first}")
+    elif last:
+        terms.append(f"received<={last}")
+    return '"' + " ".join(terms) + '"'
+
+
+def address_text(entries: list[dict] | None) -> str:
+    return ", ".join(email.utils.formataddr((e["emailAddress"].get("name") or "", e["emailAddress"].get("address") or ""))
+                     for e in entries or [])
+
+
+class GraphBackend:
+    """The SCCH mailbox outside Windows, through Microsoft Graph with the server's own sign-in.
+    Drafts go over IMAP. The server only looks up messages and folders, reads MIME sources,
+    patches categories and flags, and moves mail within the mailbox."""
+
+    name = "scch"
+
+    def __init__(self, sign_in: SignIn | None = None, opener: Opener = open_url, drafts: ImapDrafts | None = None):
+        self.sign_in = sign_in or SignIn()
         self.opener = opener
+        self.drafts = drafts or ImapDrafts(self.sign_in)
+        # The MIME source of the last mail fetched, by id and change key, so `save` after `read`
+        # downloads the mail once and a changed mail is downloaded again.
+        self.source: tuple[tuple[str, str], email.message.Message] | None = None
+        # A mailbox's well-known folders keep their ids.
+        self.well_known: dict[str, str] = {}
 
-    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+    def request(self, method: str, path: str, body: dict | None = None) -> bytes:
         _, access = self.sign_in.token(GRAPH_SCOPE)
         url = path if path.startswith(GRAPH + "/") else GRAPH + path
         request = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode("utf-8"))
         request.add_header("Authorization", f"Bearer {access}")
         request.add_header("Content-Type", "application/json")
         try:
-            text = self.opener(request)
+            return self.opener(request)
         except urllib.error.HTTPError as exc:
             try:
                 with exc:
@@ -1040,52 +794,187 @@ class GraphMail:
             raise MailError(f"the SCCH mailbox refused the request: {detail}") from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise Unreachable(f"Microsoft Graph cannot be reached: {exc}") from None
+
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        text = self.request(method, path, body)
         return json.loads(text) if text else {}
 
-    def folder(self, key: str) -> dict:
-        return self.call("GET", f"/me/mailFolders/{urllib.parse.quote(key, safe='')}?$select=id,displayName,parentFolderId")
+    def pages(self, path: str):
+        """Every item of a listing, across its pages."""
+        while path:
+            answer = self.call("GET", path)
+            yield from answer.get("value", [])
+            path = answer.get("@odata.nextLink")
 
-    def children(self, key: str) -> list[dict]:
-        found, page = [], f"/me/mailFolders/{urllib.parse.quote(key, safe='')}/childFolders?$select=id,displayName&$top=100"
-        while page:
-            answer = self.call("GET", page)
-            found += answer.get("value", [])
-            page = answer.get("@odata.nextLink")
-        return found
+    def known(self, name: str) -> str:
+        """The id of a well-known folder, such as inbox or deleteditems."""
+        if name not in self.well_known:
+            self.well_known[name] = self.call("GET", f"/me/mailFolders/{name}?$select=id")["id"]
+        return self.well_known[name]
 
-    def path(self, key: str) -> str:
-        """The folder's path below the mailbox's root, such as Inbox\\Projects\\ANITA."""
-        root, parts = self.folder("msgfolderroot")["id"], []
-        while key and key != root and len(parts) < 20:
-            found = self.folder(key)
-            parts.append(found["displayName"])
-            key = found.get("parentFolderId")
-        return "\\".join(reversed(parts))
+    def folders(self) -> dict[str, str]:
+        """Every mail folder's path below the mailbox root, such as Inbox\\Projects\\ANITA, by id.
+        Sync Issues and its subfolders hold Outlook's own logs, so they are left out, as on Korolev."""
+        listed = {f["id"]: f for f in self.pages("/me/mailFolders/delta?$select=displayName,parentFolderId")}
+        root, skipped = self.known("msgfolderroot"), self.known("syncissues")
+        paths: dict[str, str | None] = {root: None}
 
-    def target(self, parts: list[str]) -> tuple[str, str]:
+        def path_of(key: str) -> str | None:
+            if key not in paths:
+                folder, parent = listed[key], listed[key].get("parentFolderId")
+                above = path_of(parent) if parent in listed else None
+                skip = key == skipped or (parent in listed and above is None and parent != root)
+                paths[key] = None if skip else f"{above}\\{folder['displayName']}" if above else folder["displayName"]
+            return paths[key]
+
+        return {key: path for key in listed if (path := path_of(key)) is not None}
+
+    def target(self, parts: list[str], paths: dict[str, str]) -> tuple[str, str]:
         """The id and path of the folder below the Inbox that these names lead to."""
-        current = self.folder("inbox")
-        key, path = current["id"], current["displayName"]
+        key = self.known("inbox")
+        path, by_path = paths[key], {p.lower(): k for k, p in paths.items()}
         for part in parts:
-            match = next((f for f in self.children(key) if f["displayName"].lower() == part.lower()), None)
-            if match is None:
+            key = by_path.get(f"{path}\\{part}".lower())
+            if key is None:
                 raise MailError(f"the folder {path} has no subfolder {part}, so nothing was changed")
-            key, path = match["id"], f"{path}\\{match['displayName']}"
+            path = paths[key]
         return key, path
 
     def copies(self, native: str, fields: str) -> list[dict]:
+        """Every copy of the mail with this Message-ID, Deleted Items included."""
         wanted = native.removeprefix("mid:")
         if not wanted or re.search(r"[\s<>]", wanted):
-            raise MailError(f"{native} is not the id of an SCCH mail, so nothing was changed")
+            raise MailError(f"{native} is not the id of an SCCH mail")
         query = urllib.parse.urlencode({"$filter": "internetMessageId eq '<{}>'".format(wanted.replace("'", "''")),
                                         "$select": fields}, quote_via=urllib.parse.quote)
-        deleted = self.folder("deleteditems")["id"]
-        copies, page = [], f"/me/messages?{query}"
-        while page:
-            answer = self.call("GET", page)
-            copies.extend(m for m in answer.get("value", []) if m["parentFolderId"] != deleted)
-            page = answer.get("@odata.nextLink")
-        return copies
+        return list(self.pages(f"/me/messages?{query}"))
+
+    def copy(self, native: str) -> dict:
+        """The copy to read: one outside Deleted Items when there is one."""
+        copies = self.copies(native, COPY_FIELDS)
+        if not copies:
+            raise MailError(f"no SCCH mail has the id scch:{native}")
+        deleted = self.known("deleteditems")
+        return min(copies, key=lambda m: m["parentFolderId"] == deleted)
+
+    def source_of(self, message: dict) -> email.message.Message:
+        key = (message["id"], message.get("changeKey") or "")
+        if self.source is None or self.source[0] != key:
+            raw = self.request("GET", f"/me/messages/{urllib.parse.quote(message['id'], safe='')}/$value")
+            self.source = (key, email.message_from_bytes(raw))
+        return self.source[1]
+
+    @staticmethod
+    def summary(message: dict, paths: dict[str, str]) -> dict:
+        sender = (message.get("from") or {}).get("emailAddress") or {}
+        return {
+            "id": "scch:mid:" + message["internetMessageId"].strip("<>"),
+            "folder": paths.get(message["parentFolderId"], ""),
+            "date": message["receivedDateTime"],
+            "from": sender.get("name") or sender.get("address") or "",
+            "fromAddress": sender.get("address") or "",
+            "to": address_text(message.get("toRecipients")),
+            "cc": address_text(message.get("ccRecipients")),
+            "subject": message.get("subject") or "",
+        }
+
+    def mail(self, message: dict, paths: dict[str, str]) -> dict:
+        source = self.source_of(message)
+        body, attachments = message_text(source)
+        sender = email.utils.parseaddr(header(source, "From"))
+        return {
+            "id": "scch:mid:" + message["internetMessageId"].strip("<>"),
+            "folder": paths.get(message["parentFolderId"], ""),
+            "date": message["receivedDateTime"],
+            "from": sender[0] or sender[1],
+            "fromAddress": sender[1],
+            "to": header(source, "To"),
+            "cc": header(source, "Cc"),
+            "subject": header(source, "Subject"),
+            "body": body[:BODY_LIMIT],
+            "truncated": len(body) > BODY_LIMIT,
+            "attachments": listed_attachments(attachments),
+        }
+
+    def search(self, query: dict) -> list[dict]:
+        limit = int(query.get("limit") or 20)
+        since = moment({"date": query["since"]}) if query.get("since") else None
+        until = moment({"date": query["until"]}) if query.get("until") else None
+        paths = self.folders()
+        if query.get("folder"):
+            scopes = [f"/me/mailFolders/{urllib.parse.quote(key, safe='')}/messages"
+                      for key, path in paths.items() if folder_matches(path, query["folder"])]
+        else:
+            scopes = ["/me/messages"]
+        params = {"$select": SUMMARY_FIELDS, "$top": str(min(limit, 100))}
+        if search := kql(query, since, until):
+            params["$search"] = search
+        else:
+            # $search takes no $filter or $orderby, so a search by date alone filters instead.
+            params["$orderby"] = "receivedDateTime desc"
+            bounds = ([f"receivedDateTime ge {utc(query['since'])}"] if since else []) + \
+                     ([f"receivedDateTime lt {utc(query['until'])}"] if until else [])
+            if bounds:
+                params["$filter"] = " and ".join(bounds)
+        found = []
+        for scope in scopes:
+            taken = 0
+            for message in self.pages(f"{scope}?{urllib.parse.urlencode(params, quote_via=urllib.parse.quote)}"):
+                when = moment({"date": message["receivedDateTime"]})
+                if (since and when < since) or (until and when >= until) or message["parentFolderId"] not in paths:
+                    continue
+                found.append(self.summary(message, paths))
+                taken += 1
+                if taken >= limit:
+                    break
+        found.sort(key=moment, reverse=True)
+        return found[:limit]
+
+    def read(self, native: str) -> dict:
+        message = self.copy(native)
+        found = self.mail(message, self.folders())
+        found.update(categories=message.get("categories") or [], flag=self.flag_text(message.get("flag")),
+                     internetId=message["internetMessageId"])
+        return found
+
+    def thread(self, native: str) -> list[dict]:
+        """Every mail of the conversation once, preferring a copy outside Deleted Items."""
+        conversation = self.copy(native)["conversationId"]
+        paths, deleted = self.folders(), self.known("deleteditems")
+        query = urllib.parse.urlencode({"$filter": "conversationId eq '{}'".format(conversation.replace("'", "''")),
+                                        "$select": COPY_FIELDS}, quote_via=urllib.parse.quote)
+        members: dict[str, dict] = {}
+        for message in self.pages(f"/me/messages?{query}"):
+            if message["parentFolderId"] not in paths:
+                continue
+            kept = members.get(message["internetMessageId"])
+            if kept is None or (kept["parentFolderId"] == deleted and message["parentFolderId"] != deleted):
+                members[message["internetMessageId"]] = message
+        return sorted((self.mail(m, paths) for m in members.values()), key=moment)
+
+    def save(self, native: str, items: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
+        parts = message_text(self.source_of(self.copy(native)))[1]
+        for attachment, path in items:
+            write_new(path, parts[attachment["ref"]]["part"].get_payload(decode=True) or b"")
+        return []
+
+    def draft(self, args: dict) -> dict:
+        original = None
+        given = args.get("replyTo") or args.get("forward")
+        if given:
+            backend, native = split_id(given)
+            if backend != self.name:
+                raise MailError("a reply or forward in SCCH Drafts needs the id of an SCCH mail")
+            original = self.source_of(self.copy(native))
+        replaces = None
+        if args.get("replaces"):
+            backend, replaces = split_id(args["replaces"])
+            if backend != self.name:
+                raise MailError("only SCCH drafts can be replaced")
+        return self.drafts.save(args, original, replaces)
+
+    def discard(self, native: str) -> dict:
+        return self.drafts.discard(native)
 
     @staticmethod
     def flag_text(flag: dict | None) -> str:
@@ -1101,35 +990,22 @@ class GraphMail:
             return f"due {utc_due.astimezone(ZoneInfo('Europe/Vienna')).date()}"
         return f"due {value[:10]}"
 
-    def metadata(self, native: str) -> dict:
-        try:
-            copies = self.copies(native, "categories,flag,isDraft,parentFolderId")
-        except SignInError:
-            reason = "SCCH sign-in unavailable"
-        except Unreachable:
-            reason = "Microsoft Graph unreachable"
-        except MailError:
-            reason = "metadata request failed"
-        else:
-            if len(copies) == 1:
-                message = copies[0]
-                return {"categories": message.get("categories") or [], "flag": self.flag_text(message.get("flag"))}
-            reason = "multiple Outlook copies" if copies else "not found in Outlook"
-        return {"categoriesUnknown": reason, "flag": "unknown"}
-
     def file(self, native: str, parts: list[str] | None, add: list[str], remove: list[str],
              due: str | None, unflag: bool) -> dict:
-        copies = self.copies(native, "categories,flag,isDraft,parentFolderId,id,subject")
+        deleted = self.known("deleteditems")
+        copies = [m for m in self.copies(native, "categories,flag,isDraft,parentFolderId,id,subject")
+                  if m["parentFolderId"] != deleted]
         if not copies:
             raise MailError(f"only SCCH mail outside Drafts can be filed, and none has the id scch:{native}, so nothing was changed")
         if any(m.get("isDraft") for m in copies):
             raise MailError("only SCCH mail outside Drafts can be filed, so nothing was changed")
+        paths = self.folders()
         if len(copies) > 1:
-            places = ", ".join(self.path(m["parentFolderId"]) for m in copies)
+            places = ", ".join(paths.get(m["parentFolderId"], "an unknown folder") for m in copies)
             raise MailError(f"{len(copies)} mails have the id scch:{native}, in {places}, so nothing was changed")
         message = copies[0]
         # Resolve the folder first, so a wrong name changes nothing.
-        destination = self.target(parts) if parts is not None else None
+        destination = self.target(parts, paths) if parts is not None else None
         current = message.get("categories") or []
         categories = merged_categories(current, add, remove) if add or remove else current
         patch = {"categories": categories} if categories != current else {}
@@ -1148,7 +1024,7 @@ class GraphMail:
             except (MailError, Unreachable) as exc:
                 outcome = "the mail was not moved" if isinstance(exc, MailError) else "the move could not be confirmed"
                 raise MailError(f"categories: {', '.join(categories) or 'none'}\nflag: {flag}\n{outcome}: {exc}") from None
-        folder = destination[1] if destination else self.path(message["parentFolderId"])
+        folder = destination[1] if destination else paths.get(message["parentFolderId"], "")
         return {"id": f"scch:mid:{native.removeprefix('mid:')}", "subject": message.get("subject", ""),
                 "folder": folder, "categories": categories, "flag": flag}
 
@@ -1527,9 +1403,7 @@ def mail_task_link(internet_id: str) -> str | None:
 
 
 def filing_lines(mail: dict) -> list[str]:
-    reason = mail.get("categoriesUnknown")
-    categories = f"unknown ({reason})" if reason else ", ".join(mail["categories"]) or "none"
-    return [f"categories: {categories}", f"flag: {mail['flag']}"]
+    return [f"categories: {', '.join(mail['categories']) or 'none'}", f"flag: {mail['flag']}"]
 
 
 def format_mail(mail: dict) -> str:
@@ -1577,7 +1451,8 @@ TOOLS = [
     {
         "name": "search",
         "description": ("Search SCCH mail (every folder of the Outlook mailbox, sent mail included) and private mail "
-                        "(Fastmail, with the Gmail and AAU accounts it holds), newest first. " + EXTERNAL_NOTE),
+                        "(Fastmail, with the Gmail and AAU accounts it holds), newest first. On the Mac, a word matches "
+                        "words that start with it. " + EXTERNAL_NOTE),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1720,8 +1595,6 @@ class Server:
                 failed += 1
                 continue
             found_all.extend(found)
-            if hasattr(self.backend(name), "freshness"):
-                notes.append(self.backend(name).freshness())
             if name == "fastmail" and not self.backend(name).service:
                 notes.append("fastmail: no serviceAddresses are configured, so service mail is not left out")
         mails = sorted(found_all, key=moment, reverse=True)
@@ -1732,11 +1605,7 @@ class Server:
 
     def read(self, args: dict) -> tuple[str, bool]:
         name, native = split_id(args.get("id", ""))
-        backend = self.backend(name)
-        mail = backend.read(native)
-        if hasattr(backend, "filing_metadata"):
-            mail.update(backend.filing_metadata(native))
-        return format_mail(mail), False
+        return format_mail(self.backend(name).read(native)), False
 
     def thread_text(self, value: str) -> str:
         name, native = split_id(value)
@@ -1939,13 +1808,13 @@ def serve(server: Server, stdin=None, stdout=None) -> None:
 def main() -> int:
     if sys.argv[1:] == ["sign-in"]:
         try:
-            print(f"Signed in as {sign_in()}. Drafts of SCCH mail now go to its Drafts folder.")
+            print(f"Signed in as {sign_in()}. SCCH mail on this computer now uses this sign-in.")
         except (MailError, Unreachable) as exc:
             print(f"sign-in failed: {exc}", file=sys.stderr)
             return 1
         return 0
     config = load_config()
-    scch = OutlookBackend(config) if sys.platform == "win32" else ThunderbirdBackend(config)
+    scch = OutlookBackend(config) if sys.platform == "win32" else GraphBackend()
     serve(Server({"scch": scch, "fastmail": FastmailBackend(config)}))
     return 0
 
