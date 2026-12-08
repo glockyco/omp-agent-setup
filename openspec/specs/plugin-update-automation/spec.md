@@ -73,7 +73,7 @@ A weekly and manually dispatchable central workflow SHALL update the retained pl
 
 ### Requirement: Enforced cross-system checks
 
-Main protection SHALL apply to all actors, including administrators and automation. It SHALL require up-to-date branches and the Linux, Windows and shared OpenSpec CI contexts. It SHALL also require the Nix OpenSpec context while the retained Nix interface has consumers. Force-push and branch deletion SHALL remain disabled.
+Main protection SHALL apply to all actors, including administrators and automation. It SHALL require up-to-date branches and the Linux, Windows, shared OpenSpec and Renovate policy CI contexts. It SHALL also require the Nix OpenSpec context while the retained Nix interface has consumers. Force-push and branch deletion SHALL remain disabled.
 
 #### Scenario: A required check fails
 
@@ -95,6 +95,11 @@ Main protection SHALL apply to all actors, including administrators and automati
 
 - **WHEN** a pull request needs native checks
 - **THEN** both host jobs run equivalent formatting, type, dead-code, audit, release-tree/version, behavior/coverage, adapter-freshness and isolated installed-release checks without Nix
+
+#### Scenario: A change breaks the shared Renovate policy
+
+- **WHEN** a pull request leaves lock file maintenance without a release-age gate or splits versions that must change together
+- **THEN** the Renovate policy context fails and GitHub prevents the merge
 
 ### Requirement: Deliberate runtime release
 
