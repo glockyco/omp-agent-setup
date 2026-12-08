@@ -1,7 +1,7 @@
 # Answers one mail request from classic Outlook through COM. The caller puts the request, a JSON
 # object encoded as base64 UTF-8, into $Request before this script runs, and reads one JSON object
-# from standard output. This script saves drafts and moves drafts to Deleted Items, but has no way
-# to send mail.
+# from standard output. This script saves drafts, moves drafts to Deleted Items and files mail
+# within the Inbox, but has no way to send mail.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 # The console's code page would turn umlauts and symbols into bytes that break the JSON.
@@ -199,6 +199,46 @@ function Remove-Draft($session, $id) {
 	return [ordered]@{ subject = $subject }
 }
 
+# Files a mail within the Inbox and changes its categories. A folder that doesn't exist is an error,
+# never a new folder, and the categories change before the move, which gives the mail a new EntryID.
+function Move-Mail($session, $r) {
+	$item = $session.GetItemFromID($r.id)
+	$drafts = $session.GetDefaultFolder(16)
+	if (($item.Class -eq 43 -and -not $item.Sent) -or $session.CompareEntryIDs($item.Parent.EntryID, $drafts.EntryID)) {
+		throw 'only SCCH mail outside Drafts can be filed, so nothing was changed'
+	}
+	$target = $null
+	if ($null -ne $r.folder) {
+		$target = $session.GetDefaultFolder(6)
+		$path = $target.Name
+		foreach ($part in @($r.folder)) {
+			$next = $null
+			foreach ($child in $target.Folders) { if ($child.Name -ieq [string]$part) { $next = $child; break } }
+			if ($null -eq $next) { throw "the folder $path has no subfolder $part, so nothing was changed" }
+			$target = $next
+			$path = "$path\$($target.Name)"
+		}
+	}
+	$separator = [Globalization.CultureInfo]::CurrentCulture.TextInfo.ListSeparator
+	$current = @(([string]$item.Categories) -split [regex]::Escape($separator) | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+	# -notcontains compares without regard to case, as Outlook does.
+	$kept = @($current | Where-Object { @($r.remove) -notcontains $_ })
+	foreach ($name in @($r.add | Where-Object { $_ })) { if ($kept -notcontains $name) { $kept += [string]$name } }
+	if (($kept -join "`n") -cne ($current -join "`n")) {
+		$item.Categories = $kept -join "$separator "
+		$item.Save()
+	}
+	if ($null -ne $target -and -not $session.CompareEntryIDs($item.Parent.EntryID, $target.EntryID)) {
+		try { $item = $item.Move($target) } catch {
+			throw "the categories are now $(if ($kept.Count) { $kept -join ', ' } else { 'none' }), but the mail was not moved: $($_.Exception.Message)"
+		}
+	}
+	return [ordered]@{
+		id = $item.EntryID; subject = $item.Subject; categories = $kept
+		folder = (Get-FolderPath $item) -replace '^\\\\[^\\]+\\', ''
+	}
+}
+
 try {
 	$r = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Request)) | ConvertFrom-Json
 	$session = (New-Object -ComObject Outlook.Application).GetNamespace('MAPI')
@@ -209,6 +249,7 @@ try {
 		'draft' { New-Draft $session $r }
 		'save' { Save-Attachments $session $r }
 		'discard' { Remove-Draft $session $r.id }
+		'file' { Move-Mail $session $r }
 		default { throw "unknown operation: $($r.op)" }
 	}
 	Out-Answer @{ result = $result }

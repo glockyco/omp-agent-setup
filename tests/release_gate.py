@@ -40,7 +40,7 @@ PACKAGE = "@glockyco/personal-omp-plugin"
 SOURCE_PAYLOAD = REPOSITORY / PAYLOAD
 EXTENSION_TOOLS = {"personal_commit", "vault"}
 MAIL_TOOL_PREFIX = "mcp__personal_mail_"
-MAIL_TOOLS = {f"{MAIL_TOOL_PREFIX}{name}" for name in ("search", "read", "thread", "save", "draft", "discard")}
+MAIL_TOOLS = {f"{MAIL_TOOL_PREFIX}{name}" for name in ("search", "read", "thread", "save", "draft", "discard", "file")}
 MAIL_THREAD_TEMPLATE = "mail://{backend}/thread/{id}"
 LANGUAGE_SERVERS = ["marksman", "markdown-oxide", "Microsoft.CodeAnalysis.LanguageServer", "svelteserver"]
 
