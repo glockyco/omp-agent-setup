@@ -26,6 +26,10 @@ Get the OpenSpec skills through OMP's managed `personal@glockyco` plugin. Follow
 - Teach agents something about this project: add a short line under `context` in `openspec/config.yaml`. Edit the file only after the user approves the wording.
 - See or change the artifact workflow: `openspec schemas` lists the schemas, `openspec templates` shows where each artifact's template comes from.
 
+### Inspect configured actions
+
+The installed workflows do not run project-configured lifecycle actions. If the user asks what is configured, follow `skill://openspec/references/root.md` and run `openspec lifecycle actions --json` with the selected-root flags. The command lists actions without running them.
+
 ## Stores
 
 A store is a separate OpenSpec repository registered on this machine, for specs that live outside the code. `openspec store --help` lists its commands. Most commands accept `--store <id>` to work in a store instead of this project.

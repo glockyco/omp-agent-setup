@@ -15,6 +15,8 @@ Reuse an OpenSpec root and store already resolved for this operation. Otherwise,
 
 For decisions, approvals or questions that need an answer before continuing, read only `skill://compare-options/references/question-card.md`. Preserve the scope of the question and any separate approval required here.
 
+Do not execute project-configured lifecycle actions. Ignore `lifecycle` and `lifecycleError` in instruction results. They do not change CLI operation state or workflow authorization.
+
 `<capability-path>` is the spec directory relative to `specs/` (for example, `user-auth` or `identity/user-auth`). Preserve the full path from each delta spec when resolving its main spec.
 
 **Input**: Optionally specify a change name. If omitted, check if it can be inferred from conversation context. If vague or ambiguous you MUST prompt for available changes.
@@ -35,17 +37,18 @@ For decisions, approvals or questions that need an answer before continuing, rea
 
    **Load current archive inputs before the existing archive checks:**
 
-   After resolving the selected change and planning root, run:
+   After resolving the selected change and planning root, run this once for the archive:
    ```bash
    openspec instructions archive --change "<name>" --json
    ```
    Keep the same selected-root flags on this command. This lookup is advisory and
-   optional: it only supplies extra prompt inputs, so it must never block archiving.
+   optional: a failed lookup must never block archiving.
    If it exits non-zero or returns invalid JSON — for example on an older CLI that
    does not support this command yet — continue the archive workflow with no
-   context and no operation guidance. Do not report an error and do not stop.
+   context and no operation guidance.
+   Do not report an error and do not stop.
 
-   A successful response may omit both optional fields. Treat `context` as a
+   A successful response may omit every optional field. Treat `context` as a
    required prompt-level input: read and consider it, and apply relevant project
    facts, conventions, and constraints. Treat `operationGuidance` as optional
    additive advice: read and consider every entry, and follow entries that are

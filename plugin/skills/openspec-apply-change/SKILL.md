@@ -15,6 +15,8 @@ Reuse an OpenSpec root and store already resolved for this operation. Otherwise,
 
 For decisions, approvals or questions that need an answer before continuing, read only `skill://compare-options/references/question-card.md`. Preserve the scope of the question and any separate approval required here.
 
+Do not execute project-configured lifecycle actions. Ignore `lifecycle` and `lifecycleError` in instruction results. They do not change CLI operation state or workflow authorization.
+
 **Input**: Optionally specify a change name (e.g., `openspec-apply-change add-auth`). If omitted, check if it can be inferred from conversation context. If vague or ambiguous you MUST prompt for available changes.
 
 **Steps**
@@ -54,7 +56,7 @@ For decisions, approvals or questions that need an answer before continuing, rea
 
    **Handle states:**
    - If `state: "blocked"`, report the message, any `missingArtifacts` and the CLI's recovery instruction. Stop before implementing or changing task files. Keep the selected store on any follow-up command.
-   - If `state: "all_done"`: report that all tracked tasks are complete and suggest review or verification as appropriate before archiving
+   - If `state: "all_done"`: report that all tracked tasks are complete and suggest review or verification before archiving.
    - Otherwise: proceed to implementation
 
    Treat `context` as a required prompt-level input. Read and consider it, and
@@ -111,8 +113,8 @@ For decisions, approvals or questions that need an answer before continuing, rea
    Display:
    - Tasks completed this session
    - Overall progress: "N/M tasks complete"
-   - If all done: report that tracked tasks are complete and suggest review or verification as appropriate before archiving
-   - If paused: explain why and wait for guidance
+   - If all done: report that tracked tasks are complete and suggest review or verification before archiving.
+   - If paused: explain why and wait for guidance.
 
 Report the change, schema and task count in plain sentences. If paused, explain the blocker and name the next decision or action.
 
