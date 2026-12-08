@@ -81,7 +81,7 @@ The plugin SHALL declare a local MCP server `mail` that OMP discovers from the i
 
 - **WHEN** an agent on the Mac drafts while no sign-in is stored or the stored one has expired
 - **THEN** the result says that nothing was saved and names the command that signs in again
-- **AND** searching and reading SCCH mail still work
+- **AND** Fastmail drafts still work
 
 #### Scenario: Reply to a private mail
 
@@ -110,12 +110,17 @@ Every tool result and resource that contains mail text SHALL mark that text as e
 
 ### Requirement: Unreachable backends
 
-When a backend cannot be reached, the server SHALL return the results of the other backends and name the unreachable one, the reason and the route that still works. On the Mac, the `scch` backend SHALL search and read Thunderbird's local copy of the SCCH mailbox.
+When a backend cannot be reached, the server SHALL return the results of the other backends and name the unreachable one, the reason and the route that still works.
 
 #### Scenario: Korolev is off
 
-- **WHEN** an agent on the Mac searches while Korolev is off
-- **THEN** the result holds matches from Thunderbird's copy of the SCCH mailbox and from Fastmail
+- **WHEN** an agent on the Mac searches while Korolev is off and Thunderbird isn't running
+- **THEN** the result holds matches from the SCCH mailbox and from Fastmail
+
+#### Scenario: Microsoft Graph is unreachable
+
+- **WHEN** an agent on the Mac searches while Microsoft Graph cannot be reached
+- **THEN** the result holds the Fastmail matches and names Outlook on the web as the route for SCCH mail
 
 #### Scenario: Classic Outlook is closed
 
@@ -219,33 +224,13 @@ The server SHALL offer a tool `save` that takes a mail's id, a local folder and 
 
 #### Scenario: Save on the Mac
 
-- **WHEN** an agent on the Mac saves the attachments of a mail in Thunderbird's copy of the SCCH mailbox
-- **THEN** the folder holds the attachments
+- **WHEN** an agent on the Mac saves the attachments of an SCCH mail
+- **THEN** the folder holds the attachments with the bytes the mailbox holds
 
 #### Scenario: Save a private attachment
 
 - **WHEN** an agent saves the attachments of a Fastmail mail
 - **THEN** the folder holds the attachments
-
-### Requirement: Saved files stay in their folder
-
-`save` SHALL write only inside the named folder, using each attachment's file name without any directory part. It SHALL NOT overwrite an existing file and SHALL write the new file under a free name instead. When the folder doesn't exist, a named attachment doesn't exist, or a backend holds no content for an attachment, `save` SHALL say so and name it.
-
-#### Scenario: An attachment name with a path
-
-- **WHEN** a mail carries an attachment named `../../.bashrc`
-- **THEN** `save` writes `.bashrc` inside the named folder and nothing outside it
-
-#### Scenario: A file of the same name exists
-
-- **WHEN** the folder already holds `report.pdf` and the mail carries `report.pdf`
-- **THEN** the existing file is unchanged
-- **AND** the new file is written under another name, which the result lists
-
-#### Scenario: Thunderbird holds only the headers
-
-- **WHEN** Thunderbird's copy holds a mail without the content of its attachments
-- **THEN** the result names the attachments it couldn't save and says that Thunderbird hasn't downloaded them
 
 ### Requirement: Inline attachments marked
 
@@ -273,7 +258,7 @@ The server SHALL offer a tool `save` that takes a mail's id, a local folder and 
 
 #### Scenario: Forward on the Mac
 
-- **WHEN** an agent on the Mac drafts a forward of a mail in Thunderbird's copy of the SCCH mailbox
+- **WHEN** an agent on the Mac drafts a forward of an SCCH mail
 - **THEN** the draft in Drafts carries the original's attachments
 
 #### Scenario: Forward a private mail
@@ -310,20 +295,6 @@ Fastmail drafts SHALL be written with a token of their own that may write mail b
 - **WHEN** an agent searches for mail from Hubert with attachments
 - **THEN** the result lists his mails that carry a document
 - **AND** leaves out his mails whose only attachments are signature logos
-
-### Requirement: Each mail once in Thunderbird's copy
-
-On the Mac, `search`, `read` and `thread` SHALL show each mail of Thunderbird's copy once, with the folders whose index points to it. When no index points to any copy, they SHALL show the mail with the folders of its copies, so no mail is left out.
-
-#### Scenario: A moved mail
-
-- **WHEN** a mail was moved from `INBOX` to `INBOX/General` and Thunderbird hasn't compacted `INBOX` yet
-- **THEN** search lists the mail once, in `INBOX/General`
-
-#### Scenario: A mail the index misses
-
-- **WHEN** no folder's index points to a mail that its mbox file holds twice
-- **THEN** search lists the mail once, in that folder
 
 ### Requirement: File SCCH mail
 
@@ -374,26 +345,49 @@ On the Mac, `search`, `read` and `thread` SHALL show each mail of Thunderbird's 
 - **WHEN** the server changes the categories or flag but the move fails
 - **THEN** the result reports the changes that took effect and the move failure
 
-### Requirement: Outlook metadata on single-mail reads
-
-`read` SHALL show an SCCH mail's categories and follow-up flag in its header. A flag SHALL be shown as due on a date, flagged without a due date, or none. Completed flags count as none. On the Mac, unavailable Outlook metadata SHALL NOT prevent reading the local mail. `search`, `thread` and Fastmail output SHALL remain unchanged.
-
-#### Scenario: Read a flagged SCCH mail
-
-- **WHEN** an agent reads an SCCH mail with the categories `Waiting` and `Reply` and a flag due on 2026-12-18
-- **THEN** the header shows `categories: Waiting, Reply` and `flag: due 2026-12-18`
-
-#### Scenario: A local mail without Outlook metadata
-
-- **WHEN** an agent on the Mac reads a local SCCH mail and Outlook metadata is unavailable
-- **THEN** the result still holds the mail's text and attachments
-- **AND** its header says the categories and flag are unknown and gives a short reason
-
 ### Requirement: Workbench task link on SCCH mail
 
-`read` SHALL show `task link: [mail:: <key>]` in the header when an SCCH mail has an Internet message ID. The key SHALL follow Workbench's Mail task key identity. The link SHALL remain available when Outlook metadata is unavailable and SHALL be absent for Fastmail or when the Internet message ID is absent.
+`read` SHALL show `task link: [mail:: <key>]` in the header when an SCCH mail has an Internet message ID. The key SHALL follow Workbench's Mail task key identity. The link SHALL be absent for Fastmail or when the Internet message ID is absent.
 
 #### Scenario: Copy the task link from a read
 
 - **WHEN** an agent reads the SCCH mail with Internet message ID `AM0PR05MB12137F5DC0485020C8401DB75FF4A2@AM0PR05MB12137.eurprd05.prod.outlook.com`
 - **THEN** the header shows `task link: [mail:: jshjfj5hcvan5e5ctv7tzuecma]` on the Mac and on Korolev
+
+### Requirement: Current SCCH mail on the Mac
+
+On the Mac, `search`, `read`, `thread` and `save` SHALL read the SCCH mailbox as it is now, through Microsoft Graph with the server's own sign-in, without classic Outlook, Korolev or a local copy. Without a stored or valid sign-in they SHALL fail for SCCH mail, name the command that signs in again, and leave Fastmail results unaffected.
+
+#### Scenario: A mail filed a moment ago
+
+- **WHEN** an agent on the Mac files a mail into `Projects\ANITA` and then searches for it
+- **THEN** the result lists the mail in `Inbox\Projects\ANITA`
+
+#### Scenario: No valid sign-in
+
+- **WHEN** an agent on the Mac searches while no sign-in is stored or the stored one has expired
+- **THEN** the result holds the Fastmail matches and says that SCCH mail needs the sign-in, naming its command
+
+### Requirement: Saved attachments stay in their folder
+
+`save` SHALL write only inside the named folder, using each attachment's file name without any directory part. It SHALL NOT overwrite an existing file and SHALL write the new file under a free name instead. When the folder doesn't exist, a named attachment doesn't exist, or a backend holds no content for an attachment, `save` SHALL say so and name it.
+
+#### Scenario: An attachment name with a path
+
+- **WHEN** a mail carries an attachment named `../../.bashrc`
+- **THEN** `save` writes `.bashrc` inside the named folder and nothing outside it
+
+#### Scenario: A file of the same name exists
+
+- **WHEN** the folder already holds `report.pdf` and the mail carries `report.pdf`
+- **THEN** the existing file is unchanged
+- **AND** the new file is written under another name, which the result lists
+
+### Requirement: Outlook categories and flag in reads
+
+`read` SHALL show an SCCH mail's categories and follow-up flag in its header. A flag SHALL be shown as due on a date, flagged without a due date, or none. Completed flags count as none. `search`, `thread` and Fastmail output SHALL remain unchanged.
+
+#### Scenario: Read a flagged SCCH mail
+
+- **WHEN** an agent reads an SCCH mail with the categories `Waiting` and `Reply` and a flag due on 2026-12-18
+- **THEN** the header shows `categories: Waiting, Reply` and `flag: due 2026-12-18`
