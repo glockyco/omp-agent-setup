@@ -1,7 +1,5 @@
-# Answers one mail request from classic Outlook through COM. The caller puts the request, a JSON
-# object encoded as base64 UTF-8, into $Request before this script runs, and reads one JSON object
-# from standard output. This script saves drafts, moves drafts to Deleted Items and files mail
-# within the Inbox, but has no way to send mail.
+# Reads one JSON mail request from standard input and answers with one JSON object. The bridge
+# uses classic Outlook through COM. It saves and discards drafts and files mail, but cannot send it.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 # The console's code page would turn umlauts and symbols into bytes that break the JSON.
@@ -62,13 +60,36 @@ function Test-Document($item) {
 	return $false
 }
 
-function Get-Mail($item) {
+function Get-Categories($item) {
+	$separator = [Globalization.CultureInfo]::CurrentCulture.TextInfo.ListSeparator
+	([string]$item.Categories) -split [regex]::Escape($separator) | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+}
+
+function Get-Flag($item) {
+	if ($item.FlagStatus -ne 2) { return 'none' }
+	$due = $item.TaskDueDate
+	if ($due.Year -gt 1900 -and $due.Year -lt 4501) {
+		return 'due ' + $due.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+	}
+	return 'flagged, no due date'
+}
+
+function Get-Mail($item, [switch]$Filing) {
 	$summary = Get-Summary $item (Get-FolderPath $item)
 	$body = [string]$item.Body
 	$summary.truncated = $body.Length -gt $BodyLimit
 	if ($summary.truncated) { $body = $body.Substring(0, $BodyLimit) }
 	$summary.body = $body
 	$summary.attachments = Get-Attachments $item
+	if ($Filing) {
+		$summary.categories = @(Get-Categories $item)
+		$summary.flag = Get-Flag $item
+		try {
+			$summary.internetId = [string]$item.PropertyAccessor.GetProperty('http://schemas.microsoft.com/mapi/proptag/0x1035001F')
+		} catch {
+			# Some Outlook items have no Internet message id.
+		}
+	}
 	return $summary
 }
 
@@ -199,8 +220,7 @@ function Remove-Draft($session, $id) {
 	return [ordered]@{ subject = $subject }
 }
 
-# Files a mail within the Inbox and changes its categories. A folder that doesn't exist is an error,
-# never a new folder, and the categories change before the move, which gives the mail a new EntryID.
+# Resolve the folder before changing categories or the flag. Save both before the move changes the EntryID.
 function Move-Mail($session, $r) {
 	$item = $session.GetItemFromID($r.id)
 	$drafts = $session.GetDefaultFolder(16)
@@ -219,32 +239,44 @@ function Move-Mail($session, $r) {
 			$path = "$path\$($target.Name)"
 		}
 	}
-	$separator = [Globalization.CultureInfo]::CurrentCulture.TextInfo.ListSeparator
-	$current = @(([string]$item.Categories) -split [regex]::Escape($separator) | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+	$current = @(Get-Categories $item)
 	# -notcontains compares without regard to case, as Outlook does.
 	$kept = @($current | Where-Object { @($r.remove) -notcontains $_ })
 	foreach ($name in @($r.add | Where-Object { $_ })) { if ($kept -notcontains $name) { $kept += [string]$name } }
-	if (($kept -join "`n") -cne ($current -join "`n")) {
+	$categoriesChanged = ($kept -join "`n") -cne ($current -join "`n")
+	if ($categoriesChanged) {
+		$separator = [Globalization.CultureInfo]::CurrentCulture.TextInfo.ListSeparator
 		$item.Categories = $kept -join "$separator "
-		$item.Save()
 	}
+	if ($r.due) {
+		$due = [datetime]::ParseExact($r.due, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+		[void]$item.MarkAsTask(4) # olMarkNoDate, then set the custom dates.
+		$item.TaskStartDate = $due
+		$item.TaskDueDate = $due
+	} elseif ($r.unflag) {
+		[void]$item.ClearTaskFlag()
+	}
+	if ($categoriesChanged -or $r.due -or $r.unflag) { $item.Save() }
+	$flag = Get-Flag $item
 	if ($null -ne $target -and -not $session.CompareEntryIDs($item.Parent.EntryID, $target.EntryID)) {
 		try { $item = $item.Move($target) } catch {
-			throw "the categories are now $(if ($kept.Count) { $kept -join ', ' } else { 'none' }), but the mail was not moved: $($_.Exception.Message)"
+			$categories = if ($kept.Count) { $kept -join ', ' } else { 'none' }
+			throw "categories: $categories`nflag: $flag`nthe mail was not moved: $($_.Exception.Message)"
 		}
 	}
 	return [ordered]@{
 		id = $item.EntryID; subject = $item.Subject; categories = $kept
+		flag = $flag
 		folder = (Get-FolderPath $item) -replace '^\\\\[^\\]+\\', ''
 	}
 }
 
 try {
-	$r = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Request)) | ConvertFrom-Json
+	$r = [Console]::In.ReadToEnd() | ConvertFrom-Json
 	$session = (New-Object -ComObject Outlook.Application).GetNamespace('MAPI')
 	$result = switch ($r.op) {
 		'search' { , (Find-Mail $session $r) }
-		'read' { Get-Mail ($session.GetItemFromID($r.id)) }
+		'read' { Get-Mail ($session.GetItemFromID($r.id)) -Filing }
 		'thread' { , (Get-Thread $session $r.id) }
 		'draft' { New-Draft $session $r }
 		'save' { Save-Attachments $session $r }

@@ -327,7 +327,7 @@ On the Mac, `search`, `read` and `thread` SHALL show each mail of Thunderbird's 
 
 ### Requirement: File SCCH mail
 
-`file` SHALL take the id of an SCCH mail with a folder under the Inbox, categories to add or categories to remove. It SHALL move the mail into the folder, change its Outlook categories and return its id, subject, folder and categories, on the Mac and on Korolev. A folder is given relative to the Inbox, such as `Projects\ANITA`, and `Inbox` names the Inbox itself. `file` SHALL NOT delete or send mail.
+`file` SHALL take the id of an SCCH mail and at least one change: a folder under the Inbox, categories to add or remove, a follow-up due date (`due`, as YYYY-MM-DD) or a request to clear the flag (`unflag`). It SHALL return the mail's id, subject, folder, categories and flag, on the Mac and on Korolev. A folder is relative to the Inbox, such as `Projects\ANITA`, and `Inbox` names the Inbox itself. `file` SHALL NOT delete or send mail.
 
 #### Scenario: File a mail with its project
 
@@ -350,10 +350,50 @@ On the Mac, `search`, `read` and `thread` SHALL show each mail of Thunderbird's 
 
 - **WHEN** an agent names a folder under the Inbox that doesn't exist
 - **THEN** the result says which part of the path is missing
-- **AND** the mail and its categories are unchanged
+- **AND** the mail, its categories and its flag are unchanged
 
 #### Scenario: Mail that can't be filed
 
 - **WHEN** an agent gives the id of a draft or of a Fastmail mail to `file`
 - **THEN** the result says that only SCCH mail outside Drafts can be filed
 - **AND** nothing is moved or changed
+
+#### Scenario: Set or clear a flag without moving the mail
+
+- **WHEN** an agent gives a due date or asks to clear the flag without giving a folder
+- **THEN** Outlook shows the flag with that due date or with the flag cleared, respectively
+- **AND** `file` and a later `read` report that flag state
+
+#### Scenario: An invalid flag change
+
+- **WHEN** an agent gives an invalid due date or asks to set a due date and clear the flag in the same call
+- **THEN** `file` refuses and nothing changes
+
+#### Scenario: The move fails after a category or flag change
+
+- **WHEN** the server changes the categories or flag but the move fails
+- **THEN** the result reports the changes that took effect and the move failure
+
+### Requirement: Outlook metadata on single-mail reads
+
+`read` SHALL show an SCCH mail's categories and follow-up flag in its header. A flag SHALL be shown as due on a date, flagged without a due date, or none. Completed flags count as none. On the Mac, unavailable Outlook metadata SHALL NOT prevent reading the local mail. `search`, `thread` and Fastmail output SHALL remain unchanged.
+
+#### Scenario: Read a flagged SCCH mail
+
+- **WHEN** an agent reads an SCCH mail with the categories `Waiting` and `Reply` and a flag due on 2026-12-18
+- **THEN** the header shows `categories: Waiting, Reply` and `flag: due 2026-12-18`
+
+#### Scenario: A local mail without Outlook metadata
+
+- **WHEN** an agent on the Mac reads a local SCCH mail and Outlook metadata is unavailable
+- **THEN** the result still holds the mail's text and attachments
+- **AND** its header says the categories and flag are unknown and gives a short reason
+
+### Requirement: Workbench task link on SCCH mail
+
+`read` SHALL show `task link: [mail:: <key>]` in the header when an SCCH mail has an Internet message ID. The key SHALL follow Workbench's Mail task key identity. The link SHALL remain available when Outlook metadata is unavailable and SHALL be absent for Fastmail or when the Internet message ID is absent.
+
+#### Scenario: Copy the task link from a read
+
+- **WHEN** an agent reads the SCCH mail with Internet message ID `AM0PR05MB12137F5DC0485020C8401DB75FF4A2@AM0PR05MB12137.eurprd05.prod.outlook.com`
+- **THEN** the header shows `task link: [mail:: jshjfj5hcvan5e5ctv7tzuecma]` on the Mac and on Korolev
