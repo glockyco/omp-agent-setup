@@ -3,8 +3,8 @@
 
 Backends:
   scch      on Windows, classic Outlook through COM, run by outlook.ps1. Elsewhere,
-            Thunderbird's local copy of the SCCH mailbox for reading, and IMAP with a sign-in
-            of its own for drafts (`server.py sign-in`)
+            Thunderbird's local copy of the SCCH mailbox for reading, and a sign-in of its own
+            (`server.py sign-in`) for drafts over IMAP and filing over Microsoft Graph
   fastmail  Fastmail over JMAP: private mail, the accounts Fastmail fetches and the imported AAU
             mailbox. Reading uses a token that may only read mail. Drafts use a second token that
             may write mail but has no permission to send it.
@@ -270,6 +270,17 @@ class OutlookBackend:
     def discard(self, native: str) -> dict:
         return self.call({"op": "discard", "id": native})
 
+    def file(self, native: str, parts: list[str] | None, add: list[str], remove: list[str]) -> dict:
+        request = {"op": "file", "id": native, "add": add, "remove": remove}
+        if parts is not None:
+            request["folder"] = parts
+        filed = self.call(request)
+        filed["id"] = f"scch:{filed['id']}"
+        # ConvertTo-Json writes a one-element array as its element.
+        names = filed.get("categories")
+        filed["categories"] = [names] if isinstance(names, str) else list(names or [])
+        return filed
+
     def save(self, native: str, items: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
         """Outlook writes each attachment itself, to the path the server chose."""
         self.call({"op": "save", "id": native, "items": [{"ref": a["ref"], "path": path} for a, path in items]})
@@ -453,14 +464,17 @@ def listed_attachments(attachments: list[dict]) -> list[dict]:
 
 
 class ThunderbirdBackend:
-    """Reads the copy of the SCCH mailbox that Thunderbird keeps offline. It can't write."""
+    """Reads the copy of the SCCH mailbox that Thunderbird keeps offline. Drafts go over IMAP and
+    filing over Microsoft Graph, both with the server's own sign-in."""
 
     name = "scch"
 
-    def __init__(self, config: dict, root: Path | None = None, drafts: "ImapDrafts | None" = None):
+    def __init__(self, config: dict, root: Path | None = None, drafts: "ImapDrafts | None" = None,
+                 graph: "GraphMail | None" = None):
         self.profile = config.get("thunderbirdProfile")
         self.root = root or thunderbird_root()
         self.drafts = drafts or ImapDrafts()
+        self.graph = graph
 
     def account(self) -> Path:
         profiles = [Path(os.path.expanduser(self.profile))] if self.profile else thunderbird_profiles(self.root)
@@ -605,6 +619,9 @@ class ThunderbirdBackend:
     def discard(self, native: str) -> dict:
         return self.drafts.discard(native)
 
+    def file(self, native: str, parts: list[str] | None, add: list[str], remove: list[str]) -> dict:
+        return (self.graph or GraphMail(self.drafts.sign_in)).file(native, parts, add, remove)
+
     def save(self, native: str, items: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
         parts = message_text(self.find(native)[1])[1]
         missing = []
@@ -624,7 +641,7 @@ class ThunderbirdBackend:
         return f"scch: Thunderbird's copy of the SCCH mailbox was last updated {stamp}"
 
 
-# --- scch drafts elsewhere: IMAP with a sign-in of the server's own -------------------------
+# --- scch writes elsewhere: IMAP drafts and Graph filing with a sign-in of the server's own -
 
 Opener = Callable[[urllib.request.Request], bytes]
 
@@ -639,6 +656,9 @@ def open_url(request: urllib.request.Request) -> bytes:
 CLIENT_ID = "9e5f94bc-e8a4-4e73-b8be-63364c29d753"
 AUTHORITY = "https://login.microsoftonline.com/organizations/oauth2/v2.0"
 IMAP_SCOPE = "https://outlook.office.com/IMAP.AccessAsUser.All offline_access"
+# The refresh token of the IMAP sign-in also yields Graph tokens for Thunderbird's registration.
+GRAPH_SCOPE = "https://graph.microsoft.com/Mail.ReadWrite offline_access"
+GRAPH = "https://graph.microsoft.com/v1.0"
 KEYCHAIN_SERVICE = "omp-mail-scch"
 SIGN_IN = f"run `python {Path(__file__).resolve()} sign-in` on this computer and sign in to the SCCH account in the browser"
 # `security -i` reads at most 4096 bytes per line and runs the rest as another command.
@@ -657,14 +677,14 @@ class Keychain:
         try:
             return self.runner(["/usr/bin/security", *command], capture_output=True, **kw)
         except OSError:
-            raise MailError("SCCH drafts outside Windows need the macOS keychain, which this computer doesn't have. Nothing was saved or sent.") from None
+            raise MailError("the SCCH sign-in outside Windows needs the macOS keychain, which this computer doesn't have. Nothing was changed or sent.") from None
 
     def load(self) -> dict | None:
         done = self.run(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", "scch", "-w"])
         if done.returncode == 44:  # errSecItemNotFound
             return None
         if done.returncode != 0:
-            raise MailError(f"cannot read the sign-in from the keychain (security exit code {done.returncode}). Nothing was saved or sent.")
+            raise MailError(f"cannot read the sign-in from the keychain (security exit code {done.returncode}). Nothing was changed or sent.")
         address, _, token = done.stdout.decode("ascii", errors="replace").strip().partition("|")
         return {"address": address, "refreshToken": token} if address and token else None
 
@@ -859,34 +879,46 @@ def draft_message(args: dict, address: str, original=None) -> email.message.Emai
     return draft
 
 
+class SignIn:
+    """The server's own SCCH sign-in. One refresh token yields an access token per scope, so IMAP
+    drafts and Graph filing share it."""
+
+    def __init__(self, store=None, opener: Opener = open_url):
+        self.store = store or Keychain()
+        self.opener = opener
+        self.access: dict[str, tuple[str, str, float]] = {}
+
+    def token(self, scope: str) -> tuple[str, str]:
+        cached = self.access.get(scope)
+        if cached and cached[2] > time.time():
+            return cached[0], cached[1]
+        saved = self.store.load()
+        if not saved:
+            raise MailError(f"no sign-in for the SCCH mailbox is stored, so nothing was saved, changed or sent. To sign in, {SIGN_IN}.")
+        answer = post_form(f"{AUTHORITY}/token", {
+            "client_id": CLIENT_ID, "grant_type": "refresh_token",
+            "refresh_token": saved["refreshToken"], "scope": scope}, self.opener)
+        if "access_token" not in answer:
+            reason = answer.get("error_description") or answer.get("error")
+            raise MailError(f"the SCCH sign-in is no longer valid ({reason}), so nothing was saved, changed or sent. To sign in again, {SIGN_IN}.")
+        if answer.get("refresh_token"):
+            # Microsoft rotates refresh tokens, so the new one replaces the stored one.
+            self.store.save({**saved, "refreshToken": answer["refresh_token"]})
+        self.access[scope] = (saved["address"], answer["access_token"], time.time() + int(answer.get("expires_in", 3600)) - 60)
+        return saved["address"], answer["access_token"]
+
+
 class ImapDrafts:
     """Saves, replaces and discards drafts in the SCCH mailbox's Drafts folder. Discarding moves a
     draft to Deleted Items. It never touches another folder's mail."""
 
     def __init__(self, store=None, opener: Opener = open_url, connect: Callable[[], imaplib.IMAP4] | None = None):
-        self.store = store or Keychain()
-        self.opener = opener
+        self.sign_in = SignIn(store, opener)
         self.connect = connect or (lambda: imaplib.IMAP4_SSL(SCCH_IMAP_HOST, 993, ssl_context=ssl.create_default_context(),
                                                              timeout=LOCAL_TIMEOUT))
-        self.access = None
 
     def token(self) -> tuple[str, str]:
-        if self.access and self.access[2] > time.time():
-            return self.access[0], self.access[1]
-        saved = self.store.load()
-        if not saved:
-            raise MailError(f"no sign-in for SCCH drafts is stored, so nothing was saved or sent. To save drafts, {SIGN_IN}.")
-        answer = post_form(f"{AUTHORITY}/token", {
-            "client_id": CLIENT_ID, "grant_type": "refresh_token",
-            "refresh_token": saved["refreshToken"], "scope": IMAP_SCOPE}, self.opener)
-        if "access_token" not in answer:
-            reason = answer.get("error_description") or answer.get("error")
-            raise MailError(f"the sign-in for SCCH drafts is no longer valid ({reason}), so nothing was saved or sent. To sign in again, {SIGN_IN}.")
-        if answer.get("refresh_token"):
-            # Microsoft rotates refresh tokens, so the new one replaces the stored one.
-            self.store.save({**saved, "refreshToken": answer["refresh_token"]})
-        self.access = (saved["address"], answer["access_token"], time.time() + int(answer.get("expires_in", 3600)) - 60)
-        return saved["address"], answer["access_token"]
+        return self.sign_in.token(IMAP_SCOPE)
 
     @staticmethod
     def special_folder(listing: list, flag: str, fallback: str) -> str:
@@ -967,6 +999,101 @@ class ImapDrafts:
             return {}
 
         return self.session(work)
+
+
+class GraphMail:
+    """Files SCCH mail through Microsoft Graph, because Exchange's IMAP shows no Outlook categories.
+    It only looks up messages and folders, changes categories and moves mail within the mailbox."""
+
+    def __init__(self, sign_in: SignIn, opener: Opener = open_url):
+        self.sign_in = sign_in
+        self.opener = opener
+
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        _, access = self.sign_in.token(GRAPH_SCOPE)
+        url = path if path.startswith(GRAPH + "/") else GRAPH + path
+        request = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode("utf-8"))
+        request.add_header("Authorization", f"Bearer {access}")
+        request.add_header("Content-Type", "application/json")
+        try:
+            text = self.opener(request)
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = json.loads(exc.read())["error"]["message"]
+            except (ValueError, KeyError, TypeError):
+                detail = f"HTTP {exc.code}"
+            raise MailError(f"the SCCH mailbox refused the request: {detail}") from None
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise Unreachable(f"Microsoft Graph cannot be reached: {exc}") from None
+        return json.loads(text) if text else {}
+
+    def folder(self, key: str) -> dict:
+        return self.call("GET", f"/me/mailFolders/{urllib.parse.quote(key, safe='')}?$select=id,displayName,parentFolderId")
+
+    def children(self, key: str) -> list[dict]:
+        found, page = [], f"/me/mailFolders/{urllib.parse.quote(key, safe='')}/childFolders?$select=id,displayName&$top=100"
+        while page:
+            answer = self.call("GET", page)
+            found += answer.get("value", [])
+            page = answer.get("@odata.nextLink")
+        return found
+
+    def path(self, key: str) -> str:
+        """The folder's path below the mailbox's root, such as Inbox\\Projects\\ANITA."""
+        root, parts = self.folder("msgfolderroot")["id"], []
+        while key and key != root and len(parts) < 20:
+            found = self.folder(key)
+            parts.append(found["displayName"])
+            key = found.get("parentFolderId")
+        return "\\".join(reversed(parts))
+
+    def target(self, parts: list[str]) -> tuple[str, str]:
+        """The id and path of the folder below the Inbox that these names lead to."""
+        current = self.folder("inbox")
+        key, path = current["id"], current["displayName"]
+        for part in parts:
+            match = next((f for f in self.children(key) if f["displayName"].lower() == part.lower()), None)
+            if match is None:
+                raise MailError(f"the folder {path} has no subfolder {part}, so nothing was changed")
+            key, path = match["id"], f"{path}\\{match['displayName']}"
+        return key, path
+
+    def file(self, native: str, parts: list[str] | None, add: list[str], remove: list[str]) -> dict:
+        wanted = native.removeprefix("mid:")
+        if not wanted or re.search(r"[\s<>]", wanted):
+            raise MailError(f"{native} is not the id of an SCCH mail, so nothing was changed")
+        query = urllib.parse.urlencode({"$filter": "internetMessageId eq '<{}>'".format(wanted.replace("'", "''")),
+                                        "$select": "id,subject,categories,parentFolderId,isDraft"}, quote_via=urllib.parse.quote)
+        deleted = self.folder("deleteditems")["id"]
+        copies = [m for m in self.call("GET", f"/me/messages?{query}").get("value", []) if m["parentFolderId"] != deleted]
+        if not copies:
+            raise MailError(f"only SCCH mail outside Drafts can be filed, and none has the id scch:{native}, so nothing was changed")
+        if any(m.get("isDraft") for m in copies):
+            raise MailError("only SCCH mail outside Drafts can be filed, so nothing was changed")
+        if len(copies) > 1:
+            places = ", ".join(self.path(m["parentFolderId"]) for m in copies)
+            raise MailError(f"{len(copies)} mails have the id scch:{native}, in {places}, so nothing was changed")
+        message = copies[0]
+        # Resolve the folder first, so a wrong name changes nothing.
+        destination = self.target(parts) if parts is not None else None
+        categories = merged_categories(message.get("categories") or [], add, remove)
+        key = urllib.parse.quote(message["id"], safe="")
+        if categories != (message.get("categories") or []):
+            self.call("PATCH", f"/me/messages/{key}", {"categories": categories})
+        if destination and destination[0] != message["parentFolderId"]:
+            try:
+                self.call("POST", f"/me/messages/{key}/move", {"destinationId": destination[0]})
+            except MailError as exc:
+                raise MailError(f"the categories are now {', '.join(categories) or 'none'}, but the mail was not moved: {exc}") from None
+        folder = destination[1] if destination else self.path(message["parentFolderId"])
+        return {"id": f"scch:mid:{wanted}", "subject": message.get("subject", ""), "folder": folder, "categories": categories}
+
+
+def merged_categories(current: list[str], add: list[str], remove: list[str]) -> list[str]:
+    """Outlook compares category names without regard to case."""
+    dropped = {c.lower() for c in remove}
+    kept = [c for c in current if c.lower() not in dropped]
+    return kept + [c for c in dict.fromkeys(add) if c.lower() not in {k.lower() for k in kept}]
 
 
 # --- fastmail: JMAP -------------------------------------------------------------------------
@@ -1440,6 +1567,22 @@ TOOLS = [
                         "by its id. Any other mail is refused. Nothing is ever sent."),
         "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
     },
+    {
+        "name": "file",
+        "description": ("File an SCCH mail: move it into a folder under the Inbox and add or remove Outlook categories, "
+                        "such as Waiting. Drafts, Fastmail mail and folders that don't exist are refused. Nothing is "
+                        "ever sent or deleted."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "folder": {"type": "string", "description": "a folder under the Inbox, such as Projects\\ANITA, or Inbox"},
+                "add": {"type": "array", "items": {"type": "string"}, "description": "categories to add"},
+                "remove": {"type": "array", "items": {"type": "string"}, "description": "categories to remove"},
+            },
+            "required": ["id"],
+        },
+    },
 ]
 
 TOOL_ARGUMENTS = {tool["name"]: set(tool["inputSchema"]["properties"]) for tool in TOOLS}
@@ -1551,6 +1694,32 @@ class Server:
         self.backend(name).discard(native)
         return f"Moved the draft {args['id']} to {TRASH_PLACE[name]}. Nothing was sent.", False
 
+    def file(self, args: dict) -> tuple[str, bool]:
+        name, native = split_id(args.get("id", ""))
+        if name != "scch" or name not in self.backends:
+            raise MailError("only SCCH mail outside Drafts can be filed, so nothing was changed")
+        add = [str(c).strip() for c in args.get("add") or []]
+        remove = [str(c).strip() for c in args.get("remove") or []]
+        folder = args.get("folder")
+        if folder is None and not add and not remove:
+            raise MailError("file needs a folder, categories to add or categories to remove, so nothing was changed")
+        if any(not c or "," in c or ";" in c for c in add + remove):
+            raise MailError("a category name can't be empty or hold , or ;, so nothing was changed")
+        if {c.lower() for c in add} & {c.lower() for c in remove}:
+            raise MailError("a category can't be added and removed at once, so nothing was changed")
+        parts = None
+        if folder is not None:
+            parts = [p.strip() for p in re.split(r"[\\/]", str(folder))]
+            if parts[0].lower() == "inbox":
+                parts = parts[1:]
+            if any(not p for p in parts):
+                raise MailError(f"the folder {folder!r} has an empty name in its path, so nothing was changed")
+        filed = self.backend(name).file(native, parts, add, remove)
+        lines = [external(f"Filed {filed.get('subject', '')} in {filed.get('folder', '')}."),
+                 "categories: " + (", ".join(filed["categories"]) or "none"), f"id: {filed['id']}",
+                 "Nothing was sent or deleted."]
+        return "\n".join(lines), False
+
     def save(self, args: dict) -> tuple[str, bool]:
         name, native = split_id(args.get("id", ""))
         given = args.get("folder") or ""
@@ -1583,7 +1752,7 @@ class Server:
 
     def call_tool(self, name: str, args: dict) -> dict:
         handler = {"search": self.search, "read": self.read, "thread": self.thread, "save": self.save,
-                   "draft": self.draft, "discard": self.discard}.get(name)
+                   "draft": self.draft, "discard": self.discard, "file": self.file}.get(name)
         if handler is None:
             return {"content": [{"type": "text", "text": f"unknown tool {name}"}], "isError": True}
         known = TOOL_ARGUMENTS[name]
@@ -1624,7 +1793,7 @@ class Server:
                     "protocolVersion": params.get("protocolVersion") or PROTOCOL,
                     "capabilities": {"tools": {}, "resources": {}},
                     "serverInfo": {"name": "mail", "version": "1"},
-                    "instructions": "Search and read SCCH and private mail, save attachments and draft mail. Nothing is ever sent. "
+                    "instructions": "Search and read SCCH and private mail, file SCCH mail, save attachments and draft mail. Nothing is ever sent. "
                                     + EXTERNAL_NOTE,
                 }
             elif method == "ping":
