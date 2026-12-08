@@ -260,9 +260,12 @@ test("OpenSpec archive policy gates writes before running the store-aware CLI", 
 		"In both branches, never create the root as a side effect: ask first.",
 		"",
 		"1. Select the root and change.",
+		"   Continue with no context, no operation guidance, and no lifecycle actions.",
+		"   The response may also include `lifecycle` instructions.",
+		"",
 		"2. **Check artifact completion status**",
 		"Use `mv` or skip the remaining tasks.",
-		"- Never copy runtime context, operation guidance, or artifact-rule text verbatim into output files",
+		"Run `lifecycle.before` before archiving.",
 	].join("\n");
 	const result = transformSkillMarkdown("openspec-archive-change/SKILL.md", source);
 	const stop = "report that count and stop before syncing specs or archiving";
@@ -271,6 +274,7 @@ test("OpenSpec archive policy gates writes before running the store-aware CLI", 
 	expect(result).toContain(archive);
 	expect(result.indexOf(stop)).toBeLessThan(result.indexOf(archive));
 	expect(result).not.toContain("`mv`");
+	expect(result).not.toContain("`lifecycle.before`");
 	expect(result).toContain("Do not ask for an override.");
 });
 

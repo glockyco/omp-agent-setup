@@ -30,10 +30,12 @@ const rootReference = "skill://openspec/references/root.md";
 const questionCard =
 	"For decisions, approvals or questions that need an answer before continuing, read only `skill://compare-options/references/question-card.md`. Preserve the scope of the question and any separate approval required here.";
 const rootSetup = `Reuse an OpenSpec root and store already resolved for this operation. Otherwise, or if the working directory, selected store or root inputs changed, follow \`${rootReference}\` before continuing. Keep the selected-root flags. Reuse the change list from that lookup for selection when it is still current.`;
+const lifecyclePolicy =
+	"Do not execute project-configured lifecycle actions. Ignore `lifecycle` and `lifecycleError` in instruction results. They do not change CLI operation state or workflow authorization.";
 const refreshPolicy =
 	"Get the OpenSpec skills through OMP's managed `personal@glockyco` plugin. Follow its upgrade procedure in the [plugin README](https://github.com/glockyco/omp-agent-setup#upgrade). Do not refresh or install project copies. For an explicit request to inspect the OpenSpec CLI, `openspec update --help` and `openspec update --dry-run --json` are read-only.";
 
-export const openSpecRootGuide = `# Resolve the OpenSpec root
+const rootGuide = `# Resolve the OpenSpec root
 
 Use this before project-specific lookup or writes. General OpenSpec help and plugin refresh advice do not need a project root.
 
@@ -45,6 +47,8 @@ Use this before project-specific lookup or writes. General OpenSpec help and plu
 
 const artifactTarget =
 	"Use `resolvedOutputPath` for a literal path. For a glob, use `instruction` to choose a concrete path inside `changeRoot` that matches the resolved pattern. For either form, resolve symlinks in existing parents and the target itself if it exists. Stop if the concrete target is outside the real `changeRoot`.";
+
+const createContext = `Run \`openspec instructions create --json\` with the selected-root flags. Use the returned \`root.path\` and apply the optional \`context\` before making planning decisions. If the CLI does not support creation instructions, run \`openspec context --json\` with the same flags and obtain project context from the artifact instructions. If the lookup fails or returns no resolved \`root.path\`, report the diagnostic and stop before writing. Do not run \`openspec new change\` without a resolved root.`;
 
 const router = `Use a focused workflow directly when the request clearly matches one. Use this router for help, status, ambiguous requests or requests spanning several steps.
 
@@ -87,6 +91,8 @@ ${rootSetup}
 
 ${questionCard}
 
+${lifecyclePolicy}
+
 ## Verify implementation
 
 Use \`openspec status --change "<name>" --json\` and \`openspec instructions apply --change "<name>" --json\` to discover the schema, concrete artifact files and tasks. Read the relevant files and compare each task and spec scenario against the implementation and its checks. Report missing behavior or verification. Do not edit code, specs or task checkboxes.
@@ -106,6 +112,11 @@ Explain the propose, apply and archive sequence. Offer to start with a small cha
 Report the unavailable workflow and offer read-only status and diagnostics. Do not scaffold or write planning artifacts without the planning workflow. Do not bypass its concrete output path and root checks or the revision workflow's schema discovery, reconciliation and approval. Do not implement or mark tasks without the apply workflow's blocked-state check and exact \`sourcePath\` and \`line\`. Do not sync without the sync workflow's schema-discovered deltas, rules lookup and strict validation. Do not install local project copies.
 `;
 
+export const openSpecReferences = {
+	"root.md": rootGuide,
+	"without-skills.md": otherRoutes,
+};
+
 export function transformSkillMarkdown(file: string, source: string): string {
 	let content = rewriteInvocations(source);
 	const replace = (anchor: RegExp, replacement: string) => {
@@ -116,7 +127,7 @@ export function transformSkillMarkdown(file: string, source: string): string {
 	if (file.endsWith("/SKILL.md") && workflow !== "openspec" && installedSkills.has(workflow)) {
 		replace(
 			/^\*\*Store selection:\*\*[\s\S]*?^In both branches, never create the root as a side effect: [^\n]+/m,
-			`${rootSetup}\n\n${questionCard}`,
+			`${rootSetup}\n\n${questionCard}\n\n${lifecyclePolicy}`,
 		);
 		content = content.replace(
 			/If ambiguous, run `openspec list --json` to get available changes/g,
@@ -131,20 +142,21 @@ export function transformSkillMarkdown(file: string, source: string): string {
 				"Create a complete plan by default. When explicitly requested, scaffold only, create the next artifact of an existing plan, or complete the remaining plan. These modes all stop after planning.",
 			);
 			replace(
-				/Offer `openspec init` only for an explicit OpenSpec request, and wait for the user to request initialization\. Do not initialize automatically or run `openspec new change`\. After initialization, rerun this context check before continuing\./,
-				`Do not run \`openspec new change\` without a resolved root. Follow \`${rootReference}\` if the root needs to be selected again.`,
-			);
-			replace(
-				/stop without creating or changing any files and follow the \*\*Project check\*\* above for how this workflow was reached/,
-				"stop without creating or changing any files",
+				/^ {3}Run `openspec instructions create --json`[\s\S]*?(?=^ {3}Treat context)/m,
+				`   ${createContext}\n\n`,
 			);
 			replace(
 				/^ {3}Use the configured default schema unless the user explicitly requests a different workflow\./m,
 				"   Use the existing change's schema when continuing its plan. For a new change, use the configured default unless the user explicitly requests a different schema.",
 			);
 			replace(
-				/^4\. \*\*Create the change directory\*\*/m,
+				/^4\. \*\*Create the change directory\*\*\n\n {3}If the user is continuing an existing change, skip this step and use its status\./m,
 				"4. **Select or scaffold the change**\n\n   To create the next artifact or finish an existing plan, identify the exact active change and skip scaffolding. When scaffolding only was requested, run the scaffold command below, report the change location and stop without writing any artifacts.",
+			);
+			replace(/^ {3}If `lifecycleError` is present,[^\n]+\n\n/m, "");
+			replace(
+				/^ {3}If `openspec new change` fails,[^\n]+/m,
+				"   If `openspec new change` fails, report the error and stop.",
 			);
 			replace(
 				/^ {6}- Read any completed dependency files[^\n]+/m,
@@ -176,37 +188,70 @@ export function transformSkillMarkdown(file: string, source: string): string {
 			);
 			replace(/^- Always read dependency artifacts[^\n]+\n/m, "");
 			replace(/^- Verify each artifact file exists after writing before proceeding to next/m, "");
+			replace(/^- Take lifecycle actions[^\n]+\n/m, "");
 			break;
 		case "openspec-apply-change/SKILL.md":
 			replace(
 				/^description: [^\n]+/m,
 				'description: Implement tasks in a named or active OpenSpec change. Use when the user asks to start or resume implementing it, or says "openspec apply", "opsx apply" or "openspec implement".',
 			);
+			replace(/^ {3}- Optional `lifecycle`[^\n]+\n/m, "");
 			replace(
 				/^ {3}- If `state: "blocked"`:[\s\S]*?(?=^ {3}- If `state: "all_done"`)/m,
 				`   - If \`state: "blocked"\`, report the message, any \`missingArtifacts\` and the CLI's recovery instruction. Stop before implementing or changing task files. Keep the selected store on any follow-up command.
 `,
 			);
 			replace(
+				/^ {3}- If `state: "all_done"`:[^\n]+/m,
+				'   - If `state: "all_done"`: report that all tracked tasks are complete and suggest review or verification before archiving.',
+			);
+			replace(
+				/^ {3}When ready to implement, once per start or resume and before any edits:\n {3}- If `lifecycleError`[^\n]+\n {3}- If `lifecycle\.before`[^\n]+\n\n/m,
+				"",
+			);
+			replace(
 				/^ {3}- Before editing, confirm the checkbox[\s\S]*?^ {3}- Continue to next task/m,
 				`   - Use the current snapshot of the task file at the returned \`sourcePath\`. Read it if it is not already in context. Change only the matching unchecked checkbox at \`line\` to \`- [x]\`. If the location or snapshot no longer matches, refresh the apply instructions and task location before editing.
    - Count the successful edit toward progress. Refresh the apply instructions before continuing if external edits or a state change may affect the next task. Stop implementation if the refreshed state is blocked.`,
+			);
+			replace(/^ {3}Ignore `lifecycle` and `lifecycleError`[^\n]+\n\n/m, "");
+			replace(
+				/^ {3}- If all done \([^\n]+\n {3}- If paused:[^\n]+/m,
+				"   - If all done: report that tracked tasks are complete and suggest review or verification before archiving.\n   - If paused: explain why and wait for guidance.",
 			);
 			replace(
 				/^\*\*Output During Implementation\*\*[\s\S]*?(?=^\*\*Guardrails\*\*)/m,
 				"Report the change, schema and task count in plain sentences. If paused, explain the blocker and name the next decision or action.\n\n",
 			);
+			replace(
+				/^- Take lifecycle actions[^\n]+\n- Handle `lifecycle\.before`[^\n]+\n- What an action does[^\n]+\n/m,
+				"",
+			);
 			break;
 		case "openspec-archive-change/SKILL.md":
 			replace(
-				/^2\. \*\*Check artifact completion status\*\*[\s\S]*- Never copy runtime context, operation guidance, or artifact-rule text verbatim into output files/m,
-				`2. **Check completion and archive**\n\n${archiveSteps.replace(/^(.+)/gm, "   $1")}\n\nKeep the selected planning root throughout. Do not archive after a failed sync.`,
+				/context, no operation guidance, and no lifecycle actions\./,
+				"context and no operation guidance.",
+			);
+			replace(
+				/^ {3}The response may also include `lifecycle`[\s\S]*$/m,
+				`2. **Check completion and archive**\n\n${archiveSteps.replace(/^(.+)/gm, "   $1")}\n\nKeep the selected planning root throughout. Do not archive after a failed sync.\n`,
 			);
 			break;
 		case "openspec-explore/SKILL.md":
+			replace(/, even through a lifecycle action/, "");
+			replace(/ For a new change, follow the Create action rules below\./, "");
 			replace(
 				/^At the start, quickly check what exists:\n```bash\nopenspec list --json\n```/m,
 				"Use the change list from root resolution to see what exists.",
+			);
+			replace(
+				/^A user's request to capture a new change[\s\S]*?(?=^1\. Run `openspec new change ")/m,
+				`A user's request to capture a new change confirms creation and the artifacts they requested. An accepted offer confirms only what you offered. Write only the confirmed change artifacts. Ask before expanding the capture scope.\n\n${createContext}\n\n`,
+			);
+			replace(
+				/^ {3}If `openspec new change` fails,[^\n]+/m,
+				"   If `openspec new change` fails, report the error and stop.",
 			);
 			replace(
 				/^## Handling Different Entry Points[\s\S]*?(?=^## Guardrails)/m,
@@ -229,6 +274,7 @@ export function transformSkillMarkdown(file: string, source: string): string {
 				/^4\. \*\*The user decides\*\* [^\n]+/m,
 				"4. Wait for explicit approval. Before editing an existing artifact, use the path from `existingOutputPaths` and check that it stays inside the real `changeRoot`, including symlinks in existing parents and the target.",
 			);
+			replace(/, including through a Create action/, "");
 			break;
 		case "openspec-sync-specs/SKILL.md":
 			replace(
@@ -287,6 +333,14 @@ export function transformSkillMarkdown(file: string, source: string): string {
 				/^## Setting things up\n\n- Set up a project, or add an agent to it: `openspec init`\.\n- Choose which skills are installed: [^\n]+\n- Refresh the skills after upgrading OpenSpec: [^\n]+/m,
 				`## Configure an existing OpenSpec project\n\nIf configuration work needs project state, first follow \`${rootReference}\`.\n\n${refreshPolicy}\n`,
 			);
+			replace(
+				/^### Set up checks and actions[\s\S]*?(?=^## Stores)/m,
+				`### Inspect configured actions
+
+The installed workflows do not run project-configured lifecycle actions. If the user asks what is configured, follow \`${rootReference}\` and run \`openspec lifecycle actions --json\` with the selected-root flags. The command lists actions without running them.
+
+`,
+			);
 			break;
 		case "openspec/references/where-things-stand.md":
 			replace(
@@ -299,9 +353,6 @@ export function transformSkillMarkdown(file: string, source: string): string {
 			);
 			replace(/^- If the user names a store,[^\n]+\n/m, "");
 			break;
-		case "openspec/references/without-skills.md":
-			replace(/^# Doing a step without its skill[\s\S]*$/m, otherRoutes);
-			break;
 	}
 
 	content = content.replace(
@@ -309,6 +360,11 @@ export function transformSkillMarkdown(file: string, source: string): string {
 		"`openspec validate --specs --strict`",
 	);
 	if (content.includes("openspec init")) throw new Error(`${file}: initialization guidance remains`);
+	if (
+		file.endsWith("/SKILL.md") &&
+		/\blifecycle(?:Error)?\b/i.test(content.replace(lifecyclePolicy, ""))
+	)
+		throw new Error(`${file}: lifecycle guidance remains`);
 	if (/(?<![\w.:/$~\\-])\/opsx[-:]\w/.test(content))
 		throw new Error(`${file}: unmapped legacy invocation`);
 	return content;

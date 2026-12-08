@@ -159,7 +159,7 @@ Native generation, reusable validation and retained Nix execution SHALL use the 
 
 #### Scenario: The package's Node floor changes
 
-- **WHEN** OpenSpec is selected at 2.2.0
+- **WHEN** OpenSpec is selected at 2.3.0
 - **THEN** the native generator, reusable workflow and retained Nix package use Node 22.20.0 or newer
 
 ### Requirement: Coordinated OpenSpec update artifacts
@@ -233,6 +233,7 @@ OpenSpec adapter synchronization SHALL stage generated files before changing the
 - **WHEN** a payload reader opens a retained generated file while an adapter generation replaces it
 - **THEN** the reader can open a complete old or new file at the same path
 - **AND** the directory containing the file is not temporarily removed
+
 ### Requirement: Generated adapter freshness
 
 Native Linux and Windows CI SHALL compare the transformed skills and support files byte for byte with output from the centrally pinned npm generator, without Nix or checkout mutation. Adapter changes SHALL fail the release gate until reviewed and committed. The sync command SHALL be the sole writer of the generated skills and support files. Repository formatting SHALL NOT rewrite them. Consumers SHALL NOT use adapter freshness as artifact validation.

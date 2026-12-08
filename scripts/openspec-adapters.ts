@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { openspecMirrors } from "./check-toolchain.ts";
 import {
-	openSpecRootGuide,
+	openSpecReferences,
 	transformSkillMarkdown,
 	workflowSkills,
 } from "./openspec-skill-policy.ts";
@@ -145,7 +145,9 @@ export async function openspecAdapters(
 			const content = transformSkillMarkdown(name.slice("skills/".length), source);
 			if (content !== source) writeFileSync(join(generated, name), content);
 		}
-		writeFileSync(join(generated, "skills/openspec/references/root.md"), openSpecRootGuide);
+		for (const [file, content] of Object.entries(openSpecReferences)) {
+			writeFileSync(join(generated, "skills/openspec/references", file), content);
+		}
 		const payload = join(root, "plugin");
 		if (mode === "check") return compareAdapters(payload, generated);
 		const findings = openspecMirrors(root, "sync");

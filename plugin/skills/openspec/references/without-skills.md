@@ -4,6 +4,8 @@ Reuse an OpenSpec root and store already resolved for this operation. Otherwise,
 
 For decisions, approvals or questions that need an answer before continuing, read only `skill://compare-options/references/question-card.md`. Preserve the scope of the question and any separate approval required here.
 
+Do not execute project-configured lifecycle actions. Ignore `lifecycle` and `lifecycleError` in instruction results. They do not change CLI operation state or workflow authorization.
+
 ## Verify implementation
 
 Use `openspec status --change "<name>" --json` and `openspec instructions apply --change "<name>" --json` to discover the schema, concrete artifact files and tasks. Read the relevant files and compare each task and spec scenario against the implementation and its checks. Report missing behavior or verification. Do not edit code, specs or task checkboxes.

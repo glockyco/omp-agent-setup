@@ -90,6 +90,10 @@ test("real native generation/check preserves all checkout bytes and non-OpenSpec
 	for (const skill of generated.filter(name => name !== "openspec")) {
 		const text = readFileSync(join(skillRoot, skill, "SKILL.md"), "utf8");
 		expect(text).toContain("skill://openspec/references/root.md");
+		if (skill === "openspec-propose" || skill === "openspec-explore") {
+			expect(text).toContain("`openspec instructions create --json` with the selected-root flags");
+			expect(text).toContain("Do not run `openspec new change` without a resolved root.");
+		}
 	}
 	for (const file of ["openspec-archive-change/SKILL.md", "openspec/references/without-skills.md"]) {
 		const text = readFileSync(join(skillRoot, file), "utf8");
