@@ -34,6 +34,17 @@ Recurring corrections, by number of sessions: loses the goal or scope (39), writ
 - Rewriting skill procedures that work, such as the booking approval gate, beyond moving facts to their owner.
 - Adding a rule for any single incident that the history does not show recurring.
 
+## Research behind the approach
+
+Four recent studies bear on how much to instruct and how to check it. None is adopted wholesale, because OMP's own prompt and tools encode deliberate choices that this setup builds on rather than replaces.
+
+| Source | Finding | Consequence here |
+| --- | --- | --- |
+| Freehand, Microsoft Research ([arXiv 2612.02442](https://arxiv.org/abs/2612.02442), [code](https://github.com/microsoft/FreeHand)) | A ~200-word prompt that only describes the runtime beat Codex, Claude Code and Gemini CLI on frontier models at about half the cost. Swapping Codex's prescriptive prompt into the same loop lowered accuracy and raised cost, and one prompt alone caused refusals and a halt that asked the user for a file the agent could have found elsewhere. On lower-tier models the prescriptive harnesses won by 5 to 7 points. Freehand keeps boundaries such as permissions in the environment, not in prompt rules. | Personal instructions describe the environment, the owners of facts and the boundaries, and leave method to the model. Procedural rituals are removed. Exact procedures stay only where a step has an effect that can't be undone, such as money, sending, bookings and releases. Boundaries are enforced by tools and hooks where possible, such as the vault approvals, the no-send mail server and the notes edit gate. |
+| When Jev Helps and Hurts ([arXiv 2611.39088](https://arxiv.org/abs/2611.39088)) and JevAgentHarness ([arXiv 2610.21412](https://arxiv.org/abs/2610.21412)) | An added decision point, such as a verification step, helped a weak host and hurt a strong one, partly by making it revise correct decisions. Points that helped alone hurt in combination. Part of the gains came from the workflow change, not the judgment, which only controls revealed. | A check or gate is added only where the trials show it helps the model that runs it. The revision is trialled as a whole, against a control run with the current instructions, because rules interact. |
+| SkillLens ([arXiv 2605.23899](https://arxiv.org/abs/2605.23899)) | Skills help on average but transfer negatively in a non-trivial share of cases, and usefulness depends on the consuming model, not its scale. | Skills are trialled with the models that load them. This setup runs Opus 5.5 as the main model and GPT-6.2 Sol and GPT-6 Luna for subagents, so a skill that subagents use is trialled with those too. |
+| Hidden in Plain Sight ([arXiv 2610.37332](https://arxiv.org/abs/2610.37332)) | The real instruction stack of coding agents is the full first request, dominated by tool definitions, and fewer than half of its revisions record why they were made. | The revision is measured on the captured first request of a session on each host, not on the rule files alone. Each instruction keeps its reason beside it, and each change to the stack records why in its change record. |
+
 ## Decisions
 
 ### One owner per kind of fact
@@ -73,7 +84,13 @@ Each repository AGENTS.md keeps commands, the checks that can fail for a change,
 
 ### Verification in fresh sessions
 
-Each theme gets a trial built from a recorded failure: a settled plan step, a failing tool with an alternate route, an open visible choice, a sign-in handoff, a closeout with one open task, a recurring correction. Trials run in fresh Tern sessions on both hosts after the release, and pass on the agent's actions, not on what it says.
+Each theme gets a trial built from a recorded failure: a settled plan step, a failing tool with an alternate route, an open visible choice, a sign-in handoff, a closeout with one open task, a recurring correction. Trials run in fresh Tern sessions on both hosts, once with the current release as the control and once with the revision, and with each model role that loads the changed instructions. They pass on the agent's actions in the transcript, not on what it says, and the comparison includes tokens and turns.
+
+### Describe, don't prescribe
+
+Instructions say what is true and what is at stake, such as which host reaches which network, which account owns a document or which step publishes, and leave the method to the model. A rule that prescribes a ritual, such as reopening a site after logging out, is removed unless the trials show the model fails without it.
+
+Alternative considered: the Freehand extreme of no rules at all. Rejected because this setup acts on real accounts, money and other people's mail, where the boundaries matter more than in a benchmark sandbox, and because OMP's prompt and tools already make deliberate choices this setup relies on.
 
 ## Risks / Trade-offs
 

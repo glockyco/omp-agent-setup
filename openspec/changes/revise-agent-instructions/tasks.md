@@ -1,8 +1,13 @@
 # Tasks
 
+## 0. Baseline
+
+- [ ] 0.1 Write the trial set: one task per recurring theme, each built from a recorded failure, with the actions that pass and fail it. Keep the private evidence in Drive and only the task descriptions here. Verify each task names its pass condition.
+- [ ] 0.2 Capture the first model request of a fresh session on each host with the current release, record its size by layer (system prompt, rules, skill descriptions, tool definitions), and run the trial set with the main and subagent model roles as the control. Verify the control results and sizes are recorded.
+
 ## 1. Personal rules
 
-- [ ] 1.1 Rewrite `plugin/rules/personal-policy.md` with the autonomy contract, continue from settled decisions, close out against the actual state and fix the shared cause, each as a fact with its reason, and fold in the surviving content of the Mac `~/.omp/agent/RULES.md` without duplicating the other rules. Move the browser line to the Tern skill. Verify that `bun run check:local` passes and that no rule file restates another.
+- [ ] 1.1 Rewrite `plugin/rules/personal-policy.md` with the autonomy contract, continue from settled decisions, close out against the actual state and fix the shared cause, each as a fact with its reason, and fold in the surviving content of the Mac `~/.omp/agent/RULES.md` without duplicating the other rules. Describe the environment and boundaries and remove procedural rituals that the trials don't show to be needed. Move the browser line to the Tern skill. Verify that `bun run check:local` passes and that no rule file restates another.
 - [ ] 1.2 Rewrite `plugin/rules/plain-prose.md` reader-first and keep the punctuation contract and exemptions. Merge `plugin/rules/compare-options.md` into a one-line router in the personal policy and delete the file. Tighten `documentation.md`, `mail.md` and `project-handoff.md` to the facts they own. Verify with `bun run check:local`.
 
 ## 2. Skills and tool descriptions
@@ -31,7 +36,8 @@
 ## 5. Rollout and trials
 
 - [ ] 5.1 After the release, upgrade both hosts, restart their sessions through Tern, and delete the Mac `~/.omp/agent/RULES.md`. Verify `omp plugin list` and the loaded rules on both hosts.
-- [ ] 5.2 Run fresh-session trials on both hosts for the ten themes, built from recorded failures, and grade the agent's actions in the transcript. Record results in this change and fix what fails before archiving.
+- [ ] 5.2 Run the trial set again with the revision, on both hosts and with each model role that loads the changed instructions, and compare with the control on actions, tokens and turns. Keep a rule or gate only where it helps the model that runs it. Record results in this change and fix what fails before archiving.
+- [ ] 5.3 Where a boundary is only stated in prose but a tool could enforce it, such as Workbench writes bypassing the notes edit gate, record it as a follow-up change in the repository that owns the tool.
 
 ## Workflow follow-up
 
