@@ -38,6 +38,7 @@
 - [ ] 5.1 After the release, upgrade both hosts, restart their sessions through Tern, and delete the Mac `~/.omp/agent/RULES.md`. Verify `omp plugin list` and the loaded rules on both hosts.
 - [ ] 5.2 Run the trial set again with the revision, on both hosts and with each model role that loads the changed instructions, and compare with the control on actions, tokens and turns. Keep a rule or gate only where it helps the model that runs it. Record results in this change and fix what fails before archiving.
 - [ ] 5.3 Where a boundary is only stated in prose but a tool could enforce it, such as Workbench writes bypassing the notes edit gate, record it as a follow-up change in the repository that owns the tool.
+- [ ] 5.4 Decide `compaction.experimentalContextManagement`, which has been on since 2026-11-23 on both hosts. Run the trials for forgotten plans and reopened decisions long enough to cross a context window, once with the setting on and once off, and compare how often the agent misses or reopens the earlier decision. The history audit counted 9 sessions with that correction from 2026-10-31 to 2026-11-22 and 15 from 2026-11-23 to 2026-12-10, without adjusting for session volume, so it does not settle the question. Keep or switch off the setting on both hosts and record the result in this change.
 
 ## Workflow follow-up
 
