@@ -44,6 +44,16 @@ Describe the task to OMP or load the relevant [skill](plugin/skills) by name. Th
 - Use [the Tern skill](plugin/skills/tern/SKILL.md) to check something in a fresh session.
 - For browser annotation, install [Plannotator's OMP plugin](https://github.com/backnotprop/plannotator/tree/main/apps/pi-extension#oh-my-pi-omp) and use its commands. This plugin does not register annotation commands.
 
+### Access SCCH mail
+
+The `mail` server uses Microsoft Graph to search, read, save attachments, file mail and manage drafts in SCCH. It never sends mail. Fastmail uses separate tokens.
+
+On each computer, try an SCCH `search`. If it says you need to sign in, run the command it prints in a desktop terminal on that computer, as the same user who runs OMP. The command runs `sign-in` with the installed plugin's `mail/server.py`. Select your SCCH account in the browser and finish signing in there. Retry the tool once the terminal reports success.
+
+Korolev stores the sign-in encrypted for your Windows user in `%LOCALAPPDATA%\omp-mail\scch-sign-in.dpapi`. The Mac uses the `omp-mail-scch` Keychain item and can reuse a valid sign-in. If the sign-in expires or is revoked, run the same command again. If SCCH mail is unavailable, use [Outlook on the web](https://outlook.cloud.microsoft/mail/). Fastmail still works independently.
+
+SCCH search includes sent and filed mail. Use words or the start of a word in the subject or body, not the middle of a word. Use a folder, a date range or a sender or recipient to narrow results. The search index can lag behind mailbox changes. Use `read` with a known mail id to check a recent move or flag change.
+
 ### Request a secret
 
 Use `vault --help` to find a Bitwarden entry and request its field as a private file. Pass the file without reading its value into the conversation. The main session handles interactive unlock and approval. See [headless access](openspec/specs/vault-access/spec.md#requirement-headless-vault-handoff) for subagents.

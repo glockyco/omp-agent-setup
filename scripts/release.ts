@@ -221,8 +221,6 @@ export function validateReleaseTree(root: string, platform = process.platform): 
 					findings.push(`MCP server file missing: ${file}`);
 			}
 		}
-		if (!existsSync(join(payload, "mail/outlook.ps1")))
-			findings.push("MCP server file missing: mail/outlook.ps1");
 	} catch (error) {
 		findings.push(`MCP config is unreadable: ${reason(error)}`);
 	}

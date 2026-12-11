@@ -55,6 +55,6 @@ For filing, reuse the existing Graph folder resolution, category merge, flag pat
 
 ## Migration Plan
 
-Land task 2.5 from `feat/revise-agent-instructions` before editing the descriptions. Verify the one-time Korolev desktop sign-in and the candidate's SCCH actions before publishing. Upgrade both hosts through the plugin manager and trial the installed release in fresh Tern sessions. Reuse the Mac sign-in if valid. Search again to refresh old Korolev ids. Leave mail and existing Workbench task links in place.
+Reconcile the overlapping descriptions when the second change lands. Verify the one-time Korolev desktop sign-in and the candidate's SCCH actions before publishing. Upgrade both hosts through the plugin manager and trial the installed release in fresh Tern sessions. Reuse the Mac sign-in if valid. Search again to refresh old Korolev ids. Leave mail and existing Workbench task links in place.
 
 If the release itself regresses, restore known-good plugin content as a newer version under the repository's release rules. If the tenant blocks the client, use Outlook on the web while the owner seeks an approved app registration. Do not restore an alternate route inside this change.
