@@ -901,12 +901,13 @@ class GraphBackend:
         since = moment({"date": query["since"]}) if query.get("since") else None
         until = moment({"date": query["until"]}) if query.get("until") else None
         paths = self.folders()
-        if query.get("folder"):
-            scopes = [f"/me/mailFolders/{urllib.parse.quote(key, safe='')}/messages"
-                      for key, path in paths.items() if folder_matches(path, query["folder"])]
+        search, folder = kql(query, since, until), query.get("folder")
+        if search or folder:
+            # A folder-scoped search finds Deleted Items that mailbox-wide $search omits.
+            scopes = (f"/me/mailFolders/{graph_id(key)}/messages"
+                      for key, path in paths.items() if not folder or folder_matches(path, folder))
         else:
-            scopes = ["/me/messages"]
-        search = kql(query, since, until)
+            scopes = ("/me/messages",)
         params = {"$select": SUMMARY_FIELDS, "$top": "100" if search else str(min(limit, 100))}
         if search:
             params["$search"] = search
@@ -918,20 +919,28 @@ class GraphBackend:
             if bounds:
                 params["$filter"] = " and ".join(bounds)
 
-        def candidates():
-            for scope in scopes:
-                taken = 0
-                for message in self.pages(graph_query(scope, **params)):
-                    when = moment({"date": message["receivedDateTime"]})
-                    if (since and when < since) or (until and when >= until) or message["parentFolderId"] not in paths:
-                        continue
-                    yield when, message
-                    taken += 1
-                    # KQL pages are ordered by sent time, not the received time we show.
-                    if not search and taken == limit:
+        criteria = urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+        deleted = self.known("deleteditems")
+        matches = {}
+        for scope in scopes:
+            scoped_ids = set() if not search else None
+            for message in self.pages(f"{scope}?{criteria}"):
+                when = moment({"date": message["receivedDateTime"]})
+                parent = message["parentFolderId"]
+                if (since and when < since) or (until and when >= until) or parent not in paths:
+                    continue
+                ident = scch_message_id(message)
+                previous = matches.get(ident)
+                # Prefer the same copy that read would choose: a live one over a deleted one.
+                if previous is None or (parent != deleted, when) > (previous[1]["parentFolderId"] != deleted, previous[0]):
+                    matches[ident] = when, message
+                # Listings are already ordered by received time. Graph orders KQL by sent time.
+                if scoped_ids is not None:
+                    scoped_ids.add(ident)
+                    if len(scoped_ids) == limit:
                         break
 
-        return [self.summary(message, paths) for _, message in nlargest(limit, candidates(), key=lambda item: item[0])]
+        return [self.summary(message, paths) for _, message in nlargest(limit, matches.values(), key=lambda item: item[0])]
 
     def read(self, native: str) -> dict:
         message = self.copy(native, f"{CONTENT_FIELDS},categories,flag")
@@ -1568,8 +1577,8 @@ TOOLS = [
     {
         "name": "search",
         "description": ("Search SCCH mail and private Fastmail mail, including the Gmail and AAU archives, newest first. "
-                        "SCCH search includes filed and sent mail and matches words and word prefixes, not the middle "
-                        "of a word. When one mailbox is unavailable, the result includes matches from the other "
+                        "SCCH search includes filed and sent mail and Deleted Items. It matches words and word prefixes, "
+                        "not the middle of a word. When one mailbox is unavailable, the result includes matches from the other "
                         "and explains what's missing. " + EXTERNAL_NOTE),
         "inputSchema": {
             "type": "object",

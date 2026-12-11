@@ -571,7 +571,7 @@ class FakeGraph:
             return json.dumps({"id": self.WELL_KNOWN[parts[3]]}).encode()
         scope = None
         if method == "GET" and path == "/me/messages":
-            scope = self.messages
+            scope = [m for m in self.messages if m["parentFolderId"] != "deleted"] if "$search" in query else self.messages
         elif method == "GET" and parts[:3] == ["", "me", "mailFolders"] and parts[4:] == ["messages"]:
             scope = [m for m in self.messages if m["parentFolderId"] == parts[3]]
         if scope is not None:
@@ -708,10 +708,28 @@ class GraphReading(unittest.TestCase):
         self.assertEqual([line.split(" | ")[:3] for line in lines if line.startswith("scch:")], [
             ["scch:mid:c1@x", "2026-12-01T10:00:00Z", "Deleted Items"],
             ["scch:mid:a2@x", "2026-11-20T06:43:47Z", "Inbox\\Projects\\ANITA"],
-            ["scch:mid:a2@x", "2026-11-20T06:43:47Z", "Deleted Items"],
         ])
         self.assertIn("from Hubert | to Johann <johann@scch.at>", text)
-        self.assertEqual(graph.searches, ['"(subject:AQUA OR body:AQUA) AND received:2026-11-19..2026-12-08"'])
+        self.assertEqual(set(graph.searches), {'"(subject:AQUA OR body:AQUA) AND received:2026-11-19..2026-12-08"'})
+
+    def test_search_includes_deleted_items_and_counts_each_message_once_before_the_limit(self):
+        graph = FakeGraph([
+            graph_message("copy@x", "deleted", "2026-12-05T10:00:00Z"),
+            graph_message("copy@x", "anita", "2026-12-04T10:00:00Z"),
+            graph_message("deleted-only@x", "deleted", "2026-12-01T10:00:00Z"),
+            graph_message("older@x", "drafts", "2026-11-30T10:00:00Z"),
+        ], page=1)
+        server = graph_server(graph)
+        query = {"text": "Teamseite", "limit": 2}
+        text, failed = call(server, "search", query)
+        self.assertFalse(failed, text)
+        self.assertEqual([line.split(" | ")[:3] for line in text.splitlines() if line.startswith("scch:")], [
+            ["scch:mid:copy@x", "2026-12-04T10:00:00Z", "Inbox\\Projects\\ANITA"],
+            ["scch:mid:deleted-only@x", "2026-12-01T10:00:00Z", "Deleted Items"],
+        ])
+        text, failed = call(server, "search", {**query, "folder": "Deleted Items"})
+        self.assertFalse(failed, text)
+        self.assertIn("scch:mid:copy@x | 2026-12-05T10:00:00Z | Deleted Items", text)
 
     def test_a_date_range_alone_filters_exactly(self):
         graph = self.mailbox()
