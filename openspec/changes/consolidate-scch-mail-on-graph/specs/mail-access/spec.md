@@ -4,7 +4,7 @@
 
 ### Requirement: Current SCCH mail on both hosts
 
-On Korolev and the Mac, `search`, `read`, `thread`, `save`, `draft`, `discard` and `file` SHALL operate on the SCCH mailbox through Microsoft Graph using the mail server's own sign-in. No SCCH operation SHALL use classic Outlook, Thunderbird, IMAP or a local mailbox copy. The server's delegated Graph mail permission SHALL be `Mail.ReadWrite`, without `Mail.Send`.
+On Korolev and the Mac, `search`, `read`, `thread`, `save`, `draft`, `discard` and `file` SHALL operate on the SCCH mailbox through Microsoft Graph using the mail server's own sign-in. No SCCH operation SHALL use classic Outlook, Thunderbird, IMAP or a local mailbox copy.
 
 #### Scenario: A mail filed a moment ago
 
@@ -24,7 +24,7 @@ On Korolev and the Mac, `search`, `read`, `thread`, `save`, `draft`, `discard` a
 
 ### Requirement: SCCH sign-in on each host
 
-The server SHALL support an interactive browser sign-in that stores the SCCH credential in that host's protected user store. When its sign-in is missing, expired or revoked, it SHALL report why SCCH mail is unavailable, name the command for the installed server and point to Outlook on the web. It SHALL not prompt inside a mail tool or affect Fastmail access.
+The server SHALL support browser sign-in and store the SCCH credential in that host's protected user store. It SHALL accept `Mail.ReadWrite` even with sending permissions. If sign-in is missing, expired or revoked, it SHALL report why, name the installed sign-in command and point to Outlook on the web. It SHALL not prompt inside a mail tool or affect Fastmail access.
 
 #### Scenario: Sign in once on Korolev
 
@@ -71,7 +71,13 @@ The server SHALL support an interactive browser sign-in that stores the SCCH cre
 
 ### Requirement: Drafts, never sending
 
-`draft` SHALL save a new mail, a reply or a forward as a draft and return its id, subject and recipients. Replies and forwards SHALL go to the original's mailbox, and a new mail to the SCCH mailbox unless the agent names Fastmail. On both hosts, SCCH drafts SHALL appear in the server's Drafts folder and replies SHALL stay in the original conversation. No tool SHALL send mail.
+`draft` SHALL save a new mail, reply or forward and return its id, subject and recipients. Replies and forwards SHALL go to the original's mailbox. New mail SHALL go to SCCH unless the agent names Fastmail. On both hosts, SCCH drafts SHALL appear in the server's Drafts folder and replies SHALL stay in the original conversation. No tool SHALL send mail. The SCCH transport SHALL refuse requests outside its permitted mailbox operations before making them.
+
+#### Scenario: SCCH grants sending permissions as well
+
+- WHEN the SCCH sign-in grants `Mail.ReadWrite` along with `Mail.Send` or `SMTP.Send`
+- THEN the server still accepts the sign-in and saves drafts for review
+- AND the server code blocks a request to send a draft or send mail directly, without calling the endpoint
 
 #### Scenario: Draft a reply
 

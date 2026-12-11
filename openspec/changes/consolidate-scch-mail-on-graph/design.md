@@ -11,9 +11,11 @@
 
 ## Decisions
 
-### Use the existing Graph backend and one mail permission
+### Accept the Graph grant and restrict the requests in code
 
-Construct `GraphBackend` on both hosts. Request delegated `https://graph.microsoft.com/Mail.ReadWrite offline_access` directly at authorization and refresh. Request `openid email` at authorization for account identity, as today. Never request `Mail.Send` or call `sendMail`, `send`, `reply`, `replyAll` or `forward`. Those sending actions are separate from draft creation. [Graph's permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference#mailreadwrite) distinguishes read and write from send. This is stronger than relying on a COM script not to call Outlook's send method.
+Construct `GraphBackend` on both hosts. Request delegated `https://graph.microsoft.com/Mail.ReadWrite offline_access` at authorization and refresh. Request `openid email` at authorization for account identity. On Korolev, the SCCH sign-in returned the scopes the tenant already granted to Thunderbird's client ID, including `Mail.Send` and `SMTP.Send`, even though the server did not request either. Accept a token that grants `Mail.ReadWrite` without rejecting its other scopes.
+
+Check the method, host and path at the last point before each Graph request is sent. Allow only the listed mailbox lookups, draft actions, message updates, attachments and moves. Allow attachment upload `PUT` requests only to Outlook upload sessions returned by Graph, without the Graph bearer token. Do not follow redirects. Block `send`, `sendMail`, `reply`, `replyAll`, `forward` and any other request not on the list. Draft creation actions such as `createReply` are separate from sending. The code, not the token, enforces that the server never sends.
 
 SCCH IMAP does only Drafts discovery, draft lookup, APPEND and MOVE. Graph provides all four through well-known folders, message lookup, draft creation and message move. The existing Graph reads and writes and the separate Fastmail JMAP routes need no IMAP operations. Remove the IMAP token scope, client and MIME draft builder used only there. Keep the MIME reader and helpers still used by Graph or Fastmail. Remove the COM bridge, its adapter and its release payload check rather than keeping either route available.
 
@@ -49,12 +51,12 @@ For filing, reuse the existing Graph folder resolution, category merge, flag pat
 
 ## Risks / Trade-offs
 
-- SCCH IT could block Thunderbird's borrowed client ID and disable agent SCCH mail on both hosts. Korolev would no longer have its independent COM route. Use Outlook on the web manually. A replacement registration needs SCCH admin approval.
-- The current refresh exchange for Graph is established in the repository. A fresh Graph-only browser grant, actual reply and forward conversation membership and the Drafts-scoped move guard have not been verified against the SCCH tenant for this proposal. Verify them on the candidate before cutting over. Do not use the IMAP scope to work around a blocked grant.
+- SCCH IT could block Thunderbird's borrowed client ID and disable agent SCCH mail on both hosts. Use Outlook on the web manually if that happens.
+- The Korolev browser sign-in returned a Graph grant with extra scopes. Verify that the revised candidate accepts it and that a fresh session can reuse it. Check reply and forward conversation membership and the Drafts-only move in the SCCH mailbox before publishing.
 - Graph search can lag recent mailbox changes and no longer finds text in the middle of a word on Korolev. Say so in the descriptions and README. Use a word prefix, exact address, folder or date to narrow a search. Use `read` with a known id to check an immediate change.
 
 ## Migration Plan
 
 Reconcile the overlapping descriptions when the second change lands. Verify the one-time Korolev desktop sign-in and the candidate's SCCH actions before publishing. Upgrade both hosts through the plugin manager and trial the installed release in fresh Tern sessions. Reuse the Mac sign-in if valid. Search again to refresh old Korolev ids. Leave mail and existing Workbench task links in place.
 
-If the release itself regresses, restore known-good plugin content as a newer version under the repository's release rules. If the tenant blocks the client, use Outlook on the web while the owner seeks an approved app registration. Do not restore an alternate route inside this change.
+If the release itself regresses, restore known-good plugin content as a newer version under the repository's release rules. If the tenant blocks the client, use Outlook on the web. Do not restore an alternate agent route inside this change.

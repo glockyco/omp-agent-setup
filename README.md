@@ -46,7 +46,7 @@ Describe the task to OMP or load the relevant [skill](plugin/skills) by name. Th
 
 ### Access SCCH mail
 
-The `mail` server uses Microsoft Graph to search, read, save attachments, file mail and manage drafts in SCCH. It never sends mail. Fastmail uses separate tokens.
+The `mail` server uses Microsoft Graph to search, read, save attachments, file mail and manage SCCH drafts. The code only permits the requests it needs and blocks sending, even if the Microsoft sign-in grants sending permissions. Fastmail uses separate tokens.
 
 On each computer, try an SCCH `search`. If it says you need to sign in, run the command it prints in a desktop terminal on that computer, as the same user who runs OMP. The command runs `sign-in` with the installed plugin's `mail/server.py`. Select your SCCH account in the browser and finish signing in there. Retry the tool once the terminal reports success.
 

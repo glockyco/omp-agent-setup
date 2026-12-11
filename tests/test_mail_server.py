@@ -3,6 +3,7 @@ import email.message
 import importlib.util
 import io
 import json
+import http.server
 import os
 from pathlib import Path
 import re
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import threading
 import unittest.mock
 import urllib.parse
 import urllib.request
@@ -339,7 +341,8 @@ class SignIn(unittest.TestCase):
 
         def opener(request):
             exchanged.append(dict(urllib.parse.parse_qsl(request.data.decode())))
-            return json.dumps({"refresh_token": "r1", "access_token": "a1", "id_token": f"h.{claims}.s"}).encode()
+            return json.dumps({"refresh_token": "r1", "access_token": "a1", "id_token": f"h.{claims}.s",
+                               "scope": "Mail.ReadWrite Mail.Send SMTP.Send"}).encode()
 
         store = MemoryStore(None)
         self.assertEqual(mail.sign_in(store, opener, browser), "Johann.Glock@scch.at")
@@ -377,7 +380,8 @@ class SignIn(unittest.TestCase):
 
         def opener(request):
             exchanged.append(dict(urllib.parse.parse_qsl(request.data.decode())))
-            return json.dumps({"access_token": "a1", "refresh_token": "r2", "scope": "Mail.ReadWrite"}).encode()
+            return json.dumps({"access_token": "a1", "refresh_token": "r2",
+                               "scope": "https://graph.microsoft.com/Mail.ReadWrite Mail.Send SMTP.Send"}).encode()
 
         sign_in = mail.SignIn(store, opener)
         self.assertEqual(sign_in.token(), "a1")
@@ -386,11 +390,11 @@ class SignIn(unittest.TestCase):
                          [("https://graph.microsoft.com/Mail.ReadWrite offline_access", "r1")])
         self.assertEqual(store.value["refreshToken"], "r2")
 
-    def test_a_token_with_send_permission_is_not_used_or_stored(self):
+    def test_a_token_without_read_write_permission_is_not_used_or_stored(self):
         original = {"address": "j@scch.at", "refreshToken": "r1"}
         store = MemoryStore(original)
-        opener = lambda request: b'{"access_token":"secret","refresh_token":"rotated","scope":"Mail.Send Mail.ReadWrite"}'
-        backend = mail.GraphBackend(mail.SignIn(store, opener), lambda request: self.fail("used the broad token"))
+        opener = lambda request: b'{"access_token":"secret","refresh_token":"rotated","scope":"Mail.Send SMTP.Send"}'
+        backend = mail.GraphBackend(mail.SignIn(store, opener), lambda request: self.fail("used a token without Mail.ReadWrite"))
         with self.assertRaisesRegex(mail.SignInError, "sign-in is no longer valid"):
             backend.read("mid:a@x")
         self.assertEqual(store.value, original)
@@ -536,7 +540,7 @@ class FakeGraph:
     def __call__(self, request):
         url = urllib.parse.urlparse(request.full_url)
         if url.netloc == "login.microsoftonline.com":
-            return json.dumps({"access_token": "g1"}).encode()
+            return json.dumps({"access_token": "g1", "scope": "Mail.ReadWrite Mail.Send SMTP.Send"}).encode()
         if url.netloc == "outlook.office.com" and request.get_method() == "PUT":
             assert request.get_header("Authorization") is None
             item, name, size, data = self.uploads[url.path]
@@ -616,7 +620,7 @@ class FakeGraph:
                     item["parts"].append({"name": body["name"], "bytes": base64.b64decode(body["contentBytes"])})
                     return b"{}"
                 attachment = body["AttachmentItem"]
-                upload = f"/upload/{item['id']}"
+                upload = f"/api/v2.0/Users('owner')/Messages('{item['id']}')/AttachmentSessions('session')"
                 self.uploads[upload] = (item, attachment["name"], attachment["size"], bytearray())
                 return json.dumps({"uploadUrl": f"https://outlook.office.com{upload}?secret", "nextExpectedRanges": ["0-"]}).encode()
             if method == "POST" and tail == ["move"]:
@@ -843,6 +847,65 @@ class GraphReading(unittest.TestCase):
                 text, failed = call(graph_server(graph), "search", {})
                 self.assertEqual(failed, not retries, text)
                 self.assertEqual([args[0] for args, _ in pause.call_args_list], retries)
+
+
+class GraphRequestGuard(unittest.TestCase):
+    def test_send_paths_do_not_reach_transport_even_with_a_signed_in_draft(self):
+        graph = FakeGraph([])
+        requested = []
+
+        def opener(request):
+            requested.append((request.get_method(), request.full_url))
+            return graph(request)
+
+        server = graph_server(opener)
+        text, failed = call(server, "draft", {"to": "a@example.org", "subject": "Draft", "body": "For review"})
+        self.assertFalse(failed, text)
+        key = graph.messages[-1]["id"]
+        backend = server.backend("scch")
+        requested.clear()
+        for path in ("/me/sendMail", f"/me/messages/{key}/send", f"/me/messages/{key}/reply",
+                     f"/me/messages/{key}/replyAll", f"/me/messages/{key}/forward",
+                     f"/me/messages/{key}%2Fsend", f"/me/mailFolders/drafts/messages/{key}/send"):
+            with self.subTest(path), self.assertRaisesRegex(mail.MailError, "mail server blocked"):
+                backend.call("POST", path)
+        self.assertEqual(requested, [])
+        self.assertEqual([kind for kind, *_ in graph.writes], ["create"])
+
+    def test_outlook_uploads_cannot_reach_unlisted_paths(self):
+        backend = mail.GraphBackend(opener=lambda _: self.fail("a request left the allowed attachment session paths"))
+        for method, url in [("PUT", "https://outlook.office.com/api/v2.0/me/sendMail"),
+                            ("PUT", "https://outlook.office.com.evil.example/api/v2.0/Users('a')/Messages('b')/AttachmentSessions('c')"),
+                            ("POST", "https://outlook.office.com/api/v2.0/Users('a')/Messages('b')/AttachmentSessions('c')")]:
+            with self.subTest(method=method, url=url), self.assertRaisesRegex(mail.MailError, "mail server blocked"):
+                backend.transfer(urllib.request.Request(url, method=method), upload=True)
+
+    def test_graph_http_transport_does_not_follow_redirects(self):
+        reached = []
+
+        class Redirect(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                reached.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", "/me/sendMail")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        with http.server.HTTPServer(("127.0.0.1", 0), Redirect) as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}/initial"
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    mail._open_graph_url(urllib.request.Request(url))
+                with caught.exception:
+                    self.assertEqual(caught.exception.code, 302)
+                self.assertEqual(reached, ["/initial"])
+            finally:
+                server.shutdown()
+                worker.join()
 
 
 class GraphDrafts(unittest.TestCase):
