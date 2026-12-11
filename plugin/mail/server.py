@@ -517,7 +517,7 @@ def graph_token(answer: dict) -> str | None:
     # OAuth permits omission of scope when the granted scope equals the one requested.
     if "scope" in answer:
         scopes = {scope.removeprefix("https://graph.microsoft.com/") for scope in answer["scope"].lower().split()}
-        if "mail.readwrite" not in scopes or any(p.startswith("mail.") and p != "mail.readwrite" for p in scopes):
+        if "mail.readwrite" not in scopes:
             return None
     return answer.get("access_token")
 
@@ -684,10 +684,38 @@ def central_europe_date(utc_value: datetime.datetime) -> datetime.date:
     return datetime.date(target.year, target.month, target.day)
 
 
+# Match on the encoded path so a slash inside an immutable id is not a route separator.
+_GRAPH_ID = r"(?:[A-Za-z0-9._~@+=-]|%2[bBfF]|%3[dD]|%40)+"
+_GRAPH_ROUTES = {
+    "GET": re.compile(rf"/v1\.0/me/(?:messages(?:/{_GRAPH_ID}(?:/\$value|/attachments)?)?"
+                      rf"|mailFolders/{_GRAPH_ID}(?:/messages)?)"),
+    "PATCH": re.compile(rf"/v1\.0/me/messages/{_GRAPH_ID}"),
+    "POST": re.compile(rf"/v1\.0/me/(?:messages(?:/{_GRAPH_ID}/(?:createReply|createReplyAll|createForward"
+                       rf"|move|attachments(?:/createUploadSession)?))?|mailFolders/{_GRAPH_ID}/messages/{_GRAPH_ID}/move)"),
+}
+_OUTLOOK_UPLOAD = re.compile(
+    r"/api/v2\.0/Users\('[^']+'\)/Messages\('[^']+'\)/AttachmentSessions\('[^']+'\)", re.IGNORECASE)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+@cache
+def _graph_opener():
+    return urllib.request.build_opener(_NoRedirect())
+
+
+def _open_graph_url(request: urllib.request.Request) -> bytes:
+    with _graph_opener().open(request, timeout=30) as response:
+        return response.read()
+
+
 class GraphBackend:
     """The live SCCH mailbox through Microsoft Graph with the server's own sign-in."""
 
-    def __init__(self, sign_in: SignIn | None = None, opener: Opener = open_url):
+    def __init__(self, sign_in: SignIn | None = None, opener: Opener = _open_graph_url):
         self.sign_in = sign_in or SignIn()
         self.opener = opener
         # The MIME source of the last mail fetched, by id and change key, so `save` after `read`
@@ -697,6 +725,22 @@ class GraphBackend:
         self.well_known: dict[str, str] = {}
 
     def transfer(self, request: urllib.request.Request, *, upload: bool = False) -> bytes:
+        url = urllib.parse.urlsplit(request.full_url)
+        path = urllib.parse.unquote(url.path)
+        method = request.get_method()
+        if url.scheme != "https" or "\\" in path or any(part in (".", "..") for part in path.split("/")):
+            raise MailError("the mail server blocked a request outside its allowed SCCH mail operations")
+        if upload:
+            allowed = (url.netloc == "outlook.office.com" and method == "PUT" and _OUTLOOK_UPLOAD.fullmatch(path)
+                       and not request.has_header("Authorization"))
+        else:
+            route = _GRAPH_ROUTES.get(method)
+            allowed = url.netloc == "graph.microsoft.com" and route and route.fullmatch(url.path)
+        if not allowed:
+            raise MailError("the mail server blocked a request outside its allowed SCCH mail operations")
+        if not upload:
+            request.add_unredirected_header("Authorization", f"Bearer {self.sign_in.token()}")
+            request.add_header("Prefer", 'IdType="ImmutableId"')
         # A session cannot wait indefinitely. Never retry a write with an unknown outcome.
         max_delay = 30
         for attempt in range(3):
@@ -735,8 +779,6 @@ class GraphBackend:
             raise MailError("Microsoft Graph returned a page outside the mailbox service")
         request = urllib.request.Request(url, method=method,
                                          data=None if body is None else json.dumps(body).encode("utf-8"))
-        request.add_unredirected_header("Authorization", f"Bearer {self.sign_in.token()}")
-        request.add_header("Prefer", 'IdType="ImmutableId"')
         if body is not None:
             request.add_header("Content-Type", "application/json")
         return self.transfer(request)
@@ -955,9 +997,6 @@ class GraphBackend:
         session = self.call("POST", collection + "/createUploadSession", {"AttachmentItem": {
             "attachmentType": "file", "name": name, "size": size, "contentType": content_type}})
         url = session["uploadUrl"]
-        upload = urllib.parse.urlsplit(url)
-        if upload.scheme != "https" or upload.netloc != "outlook.office.com":
-            raise MailError("Microsoft Graph returned an attachment upload outside Outlook")
         for start in range(0, size, ATTACHMENT_UPLOAD_CHUNK):
             length = min(ATTACHMENT_UPLOAD_CHUNK, size - start)
             chunk = handle.read(length)
@@ -1583,7 +1622,7 @@ TOOLS = [
                         "its id. A reply or forward goes to the Drafts folder of the original's mailbox, SCCH or "
                         "Fastmail, and a new mail to the SCCH mailbox unless mailbox names fastmail. A forward carries "
                         "the original's attachments. To revise a draft, pass its id as replaces. This saves the new draft "
-                        "first, then moves the earlier one to Deleted Items or Trash. Nothing is ever sent."),
+                        "first, then moves the earlier one to Deleted Items or Trash. The server blocks send requests."),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1853,8 +1892,8 @@ class Server:
                     "protocolVersion": params.get("protocolVersion") or PROTOCOL,
                     "capabilities": {"tools": {}, "resources": {}},
                     "serverInfo": {"name": "mail", "version": "1"},
-                    "instructions": "Search and read SCCH and private mail, file SCCH mail, save attachments and draft mail. Nothing is ever sent. "
-                                    + EXTERNAL_NOTE,
+                    "instructions": ("Search and read SCCH and private mail, file SCCH mail, save attachments and draft mail. "
+                                     "The server blocks send requests. " + EXTERNAL_NOTE),
                 }
             elif method == "ping":
                 result = {}
