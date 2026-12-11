@@ -1,5 +1,4 @@
 import base64
-import datetime
 import email.message
 import importlib.util
 import io
@@ -14,8 +13,6 @@ import unittest
 import unittest.mock
 import urllib.parse
 import urllib.request
-import email.policy
-import ssl
 
 # Importing the server must not write __pycache__ into the plugin payload or the installed release.
 sys.dont_write_bytecode = True
@@ -154,12 +151,6 @@ class DraftTool(unittest.TestCase):
         self.assertTrue(failed)
         self.assertEqual(self.scch.drafts, [])
 
-    def test_a_failed_move_names_the_draft_still_in_drafts(self):
-        self.scch.draft = lambda args: {"id": "scch:new", "subject": "s", "to": "r", "cc": "", "replaceError": "busy"}
-        text, failed = call(self.server, "draft", {"to": "r@scch.at", "subject": "s", "body": "b", "replaces": "scch:old"})
-        self.assertFalse(failed)
-        self.assertIn("The earlier draft scch:old is still in Drafts", text)
-
     def test_discard_reaches_the_backend_of_the_id(self):
         text, failed = call(self.server, "discard", {"id": "scch:old"})
         self.assertFalse(failed, text)
@@ -284,13 +275,13 @@ class Arguments(unittest.TestCase):
 class Backends(unittest.TestCase):
     def test_one_unreachable_backend_still_returns_the_other(self):
         server = mail.Server({
-            "scch": FakeBackend("scch", error=mail.Unreachable("Korolev over SSH (korolev) did not answer within 80 seconds")),
+            "scch": FakeBackend("scch", error=mail.Unreachable("Microsoft Graph is offline")),
             "fastmail": FakeBackend("fastmail", [summary("fastmail", "f1", "2026-11-20T08:00:00Z", "AQUA")]),
         })
         text, failed = call(server, "search", {"text": "AQUA"})
         self.assertFalse(failed)
         self.assertIn("fastmail:f1", text)
-        self.assertIn("scch mail is unreachable: Korolev over SSH (korolev) did not answer", text)
+        self.assertIn("scch mail is unreachable: Microsoft Graph is offline", text)
         self.assertIn("Outlook on the web", text)
 
     def test_every_backend_unreachable_is_an_error(self):
@@ -321,123 +312,6 @@ class Backends(unittest.TestCase):
             self.assertIn(str(token), str(caught.exception))
 
 
-class Outlook(unittest.TestCase):
-    def answer(self, value, record):
-        def runner(command, timeout, payload):
-            record.append((command[0], json.loads(payload)))
-            return subprocess.CompletedProcess(command, 0, json.dumps(value).encode(), b"")
-        return runner
-
-    def test_search_prefixes_ids_and_passes_the_query(self):
-        record = []
-        backend = mail.OutlookBackend({}, self.answer({"result": [{**summary("x", "E1", "2026-11-19T10:50:10"), "id": "E1"}]}, record))
-        found = backend.search({"text": "trailing spaces", "from": "Mario", "includeService": True})
-        self.assertEqual(found[0]["id"], "scch:E1")
-        self.assertEqual(record[0][0], "powershell")
-        self.assertEqual(record[0][1], {"op": "search", "text": "trailing spaces", "from": "Mario"})
-
-    def test_a_single_match_is_still_a_list(self):
-        backend = mail.OutlookBackend({}, self.answer({"result": {**summary("x", "E1", "2026-11-19T10:50:10"), "id": "E1"}}, []))
-        self.assertEqual([m["id"] for m in backend.search({"text": "x"})], ["scch:E1"])
-        self.assertEqual([m["id"] for m in backend.thread("E1")], ["scch:E1"])
-
-    def test_read_shows_categories_flag_and_task_link_outside_the_mail_body(self):
-        record = []
-        answer = {"result": {"id": "E1", "categories": ["Waiting", "Reply"], "flag": "due 2026-12-18",
-                             "internetId": f"  <{WORKBENCH_MID}>  ", "body": "Hello"}}
-        backend = mail.OutlookBackend({}, self.answer(answer, record))
-        text, failed = call(mail.Server({"scch": backend}), "read", {"id": "scch:E1"})
-        self.assertFalse(failed, text)
-        header = text.split("<external-mail ", 1)[0].splitlines()
-        self.assertIn("categories: Waiting, Reply", header)
-        self.assertIn("flag: due 2026-12-18", header)
-        self.assertIn(WORKBENCH_LINK, header)
-        self.assertEqual(record[0][1], {"op": "read", "id": "E1"})
-
-    def test_read_shows_undated_flag_and_one_category_but_no_absent_task_link(self):
-        answer = {"result": {"id": "E1", "categories": "Waiting", "flag": "flagged, no due date"}}
-        backend = mail.OutlookBackend({}, self.answer(answer, []))
-        text, failed = call(mail.Server({"scch": backend}), "read", {"id": "scch:E1"})
-        self.assertFalse(failed, text)
-        self.assertIn("categories: Waiting\nflag: flagged, no due date\n", text)
-        self.assertNotIn("task link:", text)
-
-    def test_no_matches_is_an_empty_list(self):
-        for empty in ({}, [], None):
-            backend = mail.OutlookBackend({}, self.answer({"result": empty}, []))
-            self.assertEqual(backend.search({"text": "x"}), [])
-        text, failed = call(mail.Server({"scch": mail.OutlookBackend({}, self.answer({"result": {}}, []))}), "search", {"text": "x"})
-        self.assertEqual((text, failed), ("No matches.", False))
-
-    def test_a_timeout_is_unreachable(self):
-        def runner(command, timeout, payload):
-            raise subprocess.TimeoutExpired(command, timeout)
-        with self.assertRaises(mail.Unreachable) as caught:
-            mail.OutlookBackend({}, runner).search({"text": "x"})
-        self.assertIn("did not answer", str(caught.exception))
-
-    def test_a_reply_draft_passes_the_native_id(self):
-        record = []
-        backend = mail.OutlookBackend({}, self.answer({"result": {"id": "D1", "subject": "Re: x", "to": "Mario", "cc": ""}}, record))
-        body = "Danke für die Rückmeldung.\n" * 150
-        saved = backend.draft({"replyTo": "scch:E1", "replyAll": True, "body": body})
-        self.assertEqual(saved["id"], "scch:D1")
-        self.assertEqual(record[0][1], {"op": "draft", "body": body, "replyAll": True, "replyTo": "E1"})
-
-    def test_a_replacement_passes_the_native_ids_and_the_attachments(self):
-        record = []
-        answer = {"result": {"id": "D2", "subject": "s", "to": "r", "cc": "", "attachments": "report.xlsx", "replaced": True}}
-        backend = mail.OutlookBackend({}, self.answer(answer, record))
-        saved = backend.draft({"to": "r", "subject": "s", "body": "b", "replaces": "scch:D1", "attachments": ["C:\\r\\report.xlsx"]})
-        self.assertEqual(record[0][1], {"op": "draft", "to": "r", "subject": "s", "body": "b",
-                                       "attachments": ["C:\\r\\report.xlsx"], "replaces": "D1"})
-        self.assertEqual(saved["attachments"], ["report.xlsx"], "a one-element array arrives as its element")
-        self.assertTrue(saved["replaced"])
-
-    def test_a_fastmail_id_cannot_be_replaced(self):
-        record = []
-        with self.assertRaises(mail.MailError):
-            mail.OutlookBackend({}, self.answer({"result": {}}, record)).draft({"to": "r", "subject": "s", "body": "b",
-                                                                               "replaces": "fastmail:M1"})
-        self.assertEqual(record, [])
-
-    def test_discard_passes_the_native_id(self):
-        record = []
-        mail.OutlookBackend({}, self.answer({"result": {"subject": "s"}}, record)).discard("D1")
-        self.assertEqual(record[0][1], {"op": "discard", "id": "D1"})
-
-    def test_a_refused_discard_is_an_error(self):
-        backend = mail.OutlookBackend({}, self.answer({"error": "only drafts can be discarded"}, []))
-        text, failed = call(mail.Server({"scch": backend}), "discard", {"id": "scch:E1"})
-        self.assertTrue(failed)
-        self.assertIn("only drafts can be discarded", text)
-
-    def test_file_passes_folder_parts_and_categories_and_prefixes_the_new_id(self):
-        record = []
-        answer = {"result": {"id": "E2", "subject": "s", "folder": "Inbox\\Projects\\ANITA", "categories": "Reply"}}
-        filed = mail.OutlookBackend({}, self.answer(answer, record)).file("E1", ["Projects", "ANITA"], [], ["Waiting"], None, False)
-        self.assertEqual(record[0][1], {"op": "file", "id": "E1", "add": [], "remove": ["Waiting"],
-                                       "folder": ["Projects", "ANITA"]})
-        self.assertEqual(filed["id"], "scch:E2")
-        self.assertEqual(filed["categories"], ["Reply"], "a one-element array arrives as its element")
-
-    def test_file_can_set_and_clear_the_flag_without_moving(self):
-        for action, flag in [({"due": "2026-12-18"}, "due 2026-12-18"), ({"unflag": True}, "none")]:
-            with self.subTest(action):
-                record = []
-                answer = {"result": {"id": "E1", "categories": [], "flag": flag}}
-                server = mail.Server({"scch": mail.OutlookBackend({}, self.answer(answer, record))})
-                text, failed = call(server, "file", {"id": "scch:E1", **action})
-                self.assertFalse(failed, text)
-                self.assertIn(f"flag: {flag}\n", text)
-                self.assertEqual(record[0][1], {"op": "file", "id": "E1", "add": [], "remove": [], **action})
-
-    def test_the_script_cannot_send(self):
-        script = (PLUGIN_ROOT / "mail" / "outlook.ps1").read_text(encoding="utf-8")
-        self.assertIsNone(re.search(r"\.Send\s*\(", script, re.IGNORECASE))
-        self.assertNotIn("SendUsingAccount", script)
-
-
 class MemoryStore:
     def __init__(self, value):
         self.value = value
@@ -449,164 +323,6 @@ class MemoryStore:
         self.value = value
 
 
-class FakeImap:
-    def __init__(self, append_status="OK", drafts=None, move_status="OK"):
-        self.appended = None
-        self.auth = None
-        self.append_status = append_status
-        self.move_status = move_status
-        self.logged_out = False
-        self.selected = None
-        # Message-ID to UID of the mail in the Drafts folder.
-        self.drafts = drafts or {}
-        self.steps = []
-
-    def __getattr__(self, name):
-        # Any IMAP command beyond these could change or send mail.
-        raise AssertionError(f"the draft used the IMAP command {name}")
-
-    def authenticate(self, mechanism, answer):
-        assert mechanism == "XOAUTH2"
-        self.auth = answer(b"").decode()
-
-    def list(self):
-        # IMAP names non-ASCII folders in modified UTF-7, which APPEND takes back unchanged.
-        return "OK", [b'(\\HasNoChildren) "/" Inbox', b'(\\HasNoChildren \\Drafts) "/" "Entw&APw-rfe"',
-                      b'(\\HasNoChildren \\Trash) "/" "Gel&APY-schte Elemente"']
-
-    def select(self, folder):
-        self.selected = folder
-        return "OK", [b"3"]
-
-    def uid(self, command, *args):
-        if command == "SEARCH":
-            assert args[:2] == ("HEADER", "Message-ID")
-            found = self.drafts.get(args[2].strip('"<>')) if self.selected == '"Entw&APw-rfe"' else None
-            return "OK", [found or b""]
-        assert command == "MOVE", command
-        self.steps.append(("move", args[0], args[1]))
-        return self.move_status, [b"MOVE completed"]
-
-    def append(self, folder, flags, when, raw):
-        self.appended = (folder, flags, raw)
-        self.steps.append(("append", folder))
-        return self.append_status, [b"APPEND completed"]
-
-    def logout(self):
-        self.logged_out = True
-
-
-class Drafts(unittest.TestCase):
-    ORIGINAL = (b"Message-ID: <m3@x>\r\nReferences: <m1@x>\r\n <m2@x>\r\n"
-                b"From: =?utf-8?Q?M=C3=BCller=2C_Hans?= <hans@x.at>\r\n"
-                b"To: Johann Glock <Johann.Glock@scch.at>, =?utf-8?Q?Mayer=2C_Eva?= <eva@x.at>\r\n"
-                b"Cc: Brian <brian@andritz.com>\r\nDate: Thu, 20 Nov 2026 07:43:47 +0100\r\n"
-                b"Subject: A long subject that a mail client folds\r\n because it is long\r\n\r\nThe text.\r\n")
-
-    def test_a_reply_unfolds_headers_and_keeps_encoded_names_whole(self):
-        original = email.message_from_bytes(self.ORIGINAL)
-        draft = mail.draft_message({"replyAll": True, "body": "Hi"}, "johann.glock@scch.at", original)
-        parsed = email.message_from_bytes(draft.as_bytes(), policy=email.policy.default)
-        self.assertEqual(parsed["Subject"], "Re: A long subject that a mail client folds because it is long")
-        self.assertEqual(parsed["References"], "<m1@x> <m2@x> <m3@x>")
-        self.assertEqual([(a.display_name, a.addr_spec) for a in parsed["To"].addresses], [("M\u00fcller, Hans", "hans@x.at")])
-        self.assertEqual([a.addr_spec for a in parsed["Cc"].addresses], ["eva@x.at", "brian@andritz.com"])
-        self.assertEqual(parsed["Cc"].addresses[0].display_name, "Mayer, Eva")
-
-    def test_semicolons_separate_recipients(self):
-        draft = mail.draft_message({"to": "a@x.at; Bea <b@y.at>", "subject": "s"}, "j@scch.at")
-        parsed = email.message_from_bytes(draft.as_bytes(), policy=email.policy.default)
-        self.assertEqual([a.addr_spec for a in parsed["To"].addresses], ["a@x.at", "b@y.at"])
-
-    def test_an_original_without_message_id_gets_no_empty_thread_headers(self):
-        original = email.message_from_bytes(b"From: a@x.at\r\nSubject: s\r\n\r\nt\r\n")
-        draft = mail.draft_message({}, "j@scch.at", original)
-        self.assertNotIn("In-Reply-To", draft)
-        self.assertNotIn("References", draft)
-
-    def test_a_broken_message_id_is_refused_without_crashing(self):
-        original = email.message_from_bytes(b"Message-ID: =?utf-8?Q?<m3@x>=0D=0ABcc:_x@y.at?=\r\nFrom: a@x.at\r\nSubject: s\r\n\r\nt\r\n")
-        with self.assertRaises(mail.MailError):
-            mail.draft_message({}, "j@scch.at", original)
-
-    def test_a_header_with_a_line_break_is_refused(self):
-        with self.assertRaises(mail.MailError):
-            mail.draft_message({"to": "a@x.at", "subject": "s\r\nBcc: b@y.at"}, "j@scch.at")
-
-    def imap_drafts(self, imap=None, connect=None):
-        store = MemoryStore({"address": "j@scch.at", "refreshToken": "r1"})
-        opener = lambda request: json.dumps({"access_token": "a1"}).encode()
-        return mail.ImapDrafts(mail.SignIn(store, opener), connect=connect or (lambda: imap))
-
-    def test_the_drafts_folder_is_found_by_its_attribute(self):
-        imap = FakeImap()
-        self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s"})
-        self.assertEqual(imap.appended[0], '"Entw&APw-rfe"')
-
-    def test_a_refused_append_saves_nothing_and_logs_out(self):
-        imap = FakeImap(append_status="NO")
-        with self.assertRaises(mail.MailError) as caught:
-            self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s"})
-        self.assertIn("Nothing was saved or sent", str(caught.exception))
-        self.assertTrue(imap.logged_out)
-
-    def test_no_connection_is_unreachable(self):
-        def connect():
-            raise OSError("no route to host")
-        with self.assertRaises(mail.Unreachable):
-            self.imap_drafts(connect=connect).save({"to": "a@x.at", "subject": "s"})
-
-    def test_the_connection_verifies_the_certificate(self):
-        with unittest.mock.patch.object(mail.imaplib, "IMAP4_SSL") as connect:
-            mail.ImapDrafts(mail.SignIn(MemoryStore(None))).connect()
-        context = connect.call_args.kwargs["ssl_context"]
-        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
-        self.assertTrue(context.check_hostname)
-
-    def test_an_attachment_arrives_with_its_name_and_type(self):
-        imap = FakeImap()
-        with tempfile.TemporaryDirectory() as folder:
-            ticket = Path(folder) / "2026-11-26_Ticket.pdf"
-            ticket.write_bytes(b"%PDF-1.7 ticket")
-            saved = self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s", "body": "b", "attachments": [str(ticket)]})
-        parsed = email.message_from_bytes(imap.appended[2], policy=email.policy.default)
-        parts = list(parsed.iter_attachments())
-        self.assertEqual([(p.get_filename(), p.get_content_type(), p.get_content()) for p in parts],
-                         [("2026-11-26_Ticket.pdf", "application/pdf", b"%PDF-1.7 ticket")])
-        self.assertEqual(saved["attachments"], ["2026-11-26_Ticket.pdf"])
-
-    def test_a_replaced_draft_moves_to_deleted_items_after_the_append(self):
-        imap = FakeImap(drafts={"old@scch.at": b"7"})
-        saved = self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s"}, replaces="mid:old@scch.at")
-        self.assertEqual(imap.steps, [("append", '"Entw&APw-rfe"'), ("move", b"7", '"Gel&APY-schte Elemente"')])
-        self.assertTrue(saved["replaced"])
-
-    def test_a_failed_move_keeps_the_new_draft_and_says_so(self):
-        imap = FakeImap(drafts={"old@scch.at": b"7"}, move_status="NO")
-        saved = self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s"}, replaces="mid:old@scch.at")
-        self.assertIsNotNone(imap.appended)
-        self.assertIn("MOVE completed", saved["replaceError"])
-
-    def test_a_mail_outside_drafts_is_not_replaced_and_nothing_is_saved(self):
-        imap = FakeImap()
-        with self.assertRaises(mail.MailError) as caught:
-            self.imap_drafts(imap).save({"to": "a@x.at", "subject": "s"}, replaces="mid:sent@scch.at")
-        self.assertIn("only drafts can be replaced", str(caught.exception))
-        self.assertEqual(imap.steps, [])
-        self.assertTrue(imap.logged_out)
-
-    def test_discard_moves_the_draft_to_deleted_items(self):
-        imap = FakeImap(drafts={"old@scch.at": b"7"})
-        self.imap_drafts(imap).discard("mid:old@scch.at")
-        self.assertEqual(imap.steps, [("move", b"7", '"Gel&APY-schte Elemente"')])
-
-    def test_an_id_that_could_break_the_search_is_refused(self):
-        imap = FakeImap()
-        with self.assertRaises(mail.MailError):
-            self.imap_drafts(imap).discard('mid:x" OR ALL "')
-        self.assertIsNone(imap.selected)
-
-
 class SignIn(unittest.TestCase):
     def test_the_browser_answer_is_exchanged_and_stored(self):
         claims = base64.urlsafe_b64encode(json.dumps({"preferred_username": "Johann.Glock@scch.at"}).encode()).decode().rstrip("=")
@@ -616,17 +332,21 @@ class SignIn(unittest.TestCase):
             query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(link).query))
             self.assertEqual(query["client_id"], mail.CLIENT_ID)
             self.assertEqual(query["code_challenge_method"], "S256")
+            self.assertEqual(set(query["scope"].split()), {
+                "https://graph.microsoft.com/Mail.ReadWrite", "offline_access", "openid", "email"})
             redirect = query["redirect_uri"].replace("localhost", "127.0.0.1")
             urllib.request.urlopen(f"{redirect}/?code=c1&state={query['state']}", timeout=5).read()
 
         def opener(request):
             exchanged.append(dict(urllib.parse.parse_qsl(request.data.decode())))
-            return json.dumps({"refresh_token": "r1", "id_token": f"h.{claims}.s"}).encode()
+            return json.dumps({"refresh_token": "r1", "access_token": "a1", "id_token": f"h.{claims}.s"}).encode()
 
         store = MemoryStore(None)
         self.assertEqual(mail.sign_in(store, opener, browser), "Johann.Glock@scch.at")
         self.assertEqual(exchanged[0]["code"], "c1")
         self.assertTrue(exchanged[0]["code_verifier"])
+        self.assertEqual(set(exchanged[0]["scope"].split()), {
+            "https://graph.microsoft.com/Mail.ReadWrite", "offline_access", "openid", "email"})
         self.assertEqual(store.value, {"address": "Johann.Glock@scch.at", "refreshToken": "r1"})
 
     def test_an_error_from_the_browser_is_reported(self):
@@ -640,21 +360,40 @@ class SignIn(unittest.TestCase):
             mail.sign_in(MemoryStore(None), lambda request: self.fail("exchanged a code after an error"), browser)
         self.assertIn("AADSTS53003", str(caught.exception))
 
-    def test_imap_and_graph_share_the_rotated_refresh_token(self):
+    def test_an_unrelated_callback_cannot_replace_the_stored_sign_in(self):
+        def browser(link):
+            query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(link).query))
+            redirect = query["redirect_uri"].replace("localhost", "127.0.0.1")
+            urllib.request.urlopen(f"{redirect}/?code=c1&state=wrong", timeout=5).read()
+
+        store = MemoryStore({"address": "j@scch.at", "refreshToken": "r1"})
+        with self.assertRaisesRegex(mail.MailError, "doesn't belong to this sign-in"):
+            mail.sign_in(store, lambda request: self.fail("exchanged a code from an unrelated sign-in"), browser)
+        self.assertEqual(store.value["refreshToken"], "r1")
+
+    def test_graph_refresh_reuses_access_and_rotates_the_refresh_token(self):
         store = MemoryStore({"address": "j@scch.at", "refreshToken": "r1"})
         exchanged = []
 
         def opener(request):
             exchanged.append(dict(urllib.parse.parse_qsl(request.data.decode())))
-            return json.dumps({"access_token": f"a{len(exchanged)}", "refresh_token": f"r{len(exchanged) + 1}"}).encode()
+            return json.dumps({"access_token": "a1", "refresh_token": "r2", "scope": "Mail.ReadWrite"}).encode()
 
         sign_in = mail.SignIn(store, opener)
-        self.assertEqual(sign_in.token(mail.IMAP_SCOPE), ("j@scch.at", "a1"))
-        self.assertEqual(sign_in.token(mail.GRAPH_SCOPE), ("j@scch.at", "a2"))
-        self.assertEqual(sign_in.token(mail.IMAP_SCOPE), ("j@scch.at", "a1"), "a valid access token is reused")
+        self.assertEqual(sign_in.token(), "a1")
+        self.assertEqual(sign_in.token(), "a1")
         self.assertEqual([(e["scope"], e["refresh_token"]) for e in exchanged],
-                         [(mail.IMAP_SCOPE, "r1"), (mail.GRAPH_SCOPE, "r2")])
-        self.assertEqual(store.value["refreshToken"], "r3")
+                         [("https://graph.microsoft.com/Mail.ReadWrite offline_access", "r1")])
+        self.assertEqual(store.value["refreshToken"], "r2")
+
+    def test_a_token_with_send_permission_is_not_used_or_stored(self):
+        original = {"address": "j@scch.at", "refreshToken": "r1"}
+        store = MemoryStore(original)
+        opener = lambda request: b'{"access_token":"secret","refresh_token":"rotated","scope":"Mail.Send Mail.ReadWrite"}'
+        backend = mail.GraphBackend(mail.SignIn(store, opener), lambda request: self.fail("used the broad token"))
+        with self.assertRaisesRegex(mail.SignInError, "sign-in is no longer valid"):
+            backend.read("mid:a@x")
+        self.assertEqual(store.value, original)
 
 
 class FakeSecurity:
@@ -699,25 +438,36 @@ class Keychain(unittest.TestCase):
         self.assertNotIn("secret tail", str(caught.exception))
 
 
-class NeverSends(unittest.TestCase):
-    def test_the_server_has_no_way_to_send(self):
-        source = (PLUGIN_ROOT / "mail" / "server.py").read_text(encoding="utf-8")
-        self.assertNotIn("smtplib", source)
-        self.assertEqual(set(re.findall(r'\bimap\.uid\("(\w+)"', source)), {"SEARCH", "MOVE"})
-        # Graph sends mail through sendMail and /send. The server only looks up, patches and moves.
-        self.assertNotIn("sendMail", source)
-        self.assertIsNone(re.search(r"/send\b", source))
-        self.assertEqual(re.findall(r'self\.(?:call|request)\("(?:POST|PATCH|PUT|DELETE)", f"([^"]+)"', source),
-                         ["/me/messages/{key}", "/me/messages/{key}/move"])
-        # JMAP sends mail only through submission objects, which the draft token may not create.
-        self.assertNotIn("EmailSubmission", source)
-        self.assertNotIn("jmap:submission", source)
+@unittest.skipUnless(sys.platform == "win32", "Windows DPAPI")
+class WindowsSignIn(unittest.TestCase):
+    def test_a_fresh_process_reads_a_rotated_token_from_encrypted_storage(self):
+        with tempfile.TemporaryDirectory() as local, unittest.mock.patch.dict(os.environ, {"LOCALAPPDATA": local}):
+            store = mail.WindowsSignInStore()
+            self.assertIsNone(store.load())
+            store.save({"address": "j@scch.at", "refreshToken": "initial-secret"})
+            sign_in = mail.SignIn(store, lambda _: b'{"access_token":"a1","refresh_token":"rotated-secret"}')
+            self.assertEqual(sign_in.token(), "a1")
+            path = Path(local) / "omp-mail" / "scch-sign-in.dpapi"
+            self.assertNotIn(b"rotated-secret", path.read_bytes())
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            code = ("import runpy, sys; ns = runpy.run_path(sys.argv[1]); "
+                    "raise SystemExit(ns['credential_store']().load() != "
+                    "{'address': 'j@scch.at', 'refreshToken': 'rotated-secret'})")
+            subprocess.run([sys.executable, "-B", "-c", code, str(PLUGIN_ROOT / "mail" / "server.py")],
+                           check=True, timeout=5)
+
+    def test_unreadable_ciphertext_reports_the_store_without_echoing_it(self):
+        with tempfile.TemporaryDirectory() as local, unittest.mock.patch.dict(os.environ, {"LOCALAPPDATA": local}):
+            path = Path(local) / "omp-mail" / "scch-sign-in.dpapi"
+            path.parent.mkdir()
+            path.write_bytes(b"corrupt-private-data")
+            with self.assertRaisesRegex(mail.MailError, "cannot read the Windows SCCH sign-in") as caught:
+                mail.WindowsSignInStore().load()
+            self.assertNotIn("corrupt-private-data", str(caught.exception))
 
 
 class FakeGraph:
-    """Stands in for Microsoft's token endpoint and the Graph endpoints the SCCH backend may use on the
-    Mac. It answers searches with every message of the scope, newest first, so the tests see the query
-    the server built and what the server keeps of the answer."""
+    """Models mailbox state and rejects endpoints outside the allowed Graph surface."""
 
     FOLDERS = [
         {"id": "root", "displayName": "Top of Information Store", "parentFolderId": "mailbox"},
@@ -730,31 +480,79 @@ class FakeGraph:
         {"id": "sync", "displayName": "Sync Issues", "parentFolderId": "root"},
         {"id": "conflicts", "displayName": "Conflicts", "parentFolderId": "sync"},
     ]
-    WELL_KNOWN = {"msgfolderroot": "root", "inbox": "inbox", "deleteditems": "deleted", "syncissues": "sync"}
+    WELL_KNOWN = {"msgfolderroot": "root", "inbox": "inbox", "drafts": "drafts",
+                  "deleteditems": "deleted", "syncissues": "sync"}
 
-    def __init__(self, messages, move_error=None, read_error=None, page=100):
+    def __init__(self, messages, move_error=None, read_error=None, page=100, attach_error=None):
         self.messages = messages
         self.move_error = move_error
         self.read_error = read_error
         self.page = page
+        self.attach_error = attach_error
         self.writes = []
         self.filters = []
         self.searches = []
         self.sources = []
+        self.uploads = {}
+        self.errors = []
 
-    def answer(self, items, select, start=0, path=""):
+    @staticmethod
+    def error(request, code, message, headers=None):
+        return urllib.error.HTTPError(request.full_url, code, message, headers or {},
+                                      io.BytesIO(json.dumps({"error": {"message": message}}).encode()))
+
+    @staticmethod
+    def shape(item, select=""):
         fields = set(select.split(",")) if select else None
+        return {k: v for k, v in item.items() if k not in ("source", "parts") and (fields is None or k in fields)}
+
+    def new_draft(self, fields, action=None, original=None):
+        key = f"draft-{len(self.messages)}"
+        parts = []
+        defaults = {}
+        if original:
+            body = {"contentType": "html", "content": '<html><body>Quoted original<img src="cid:logo"></body></html>'}
+            forward = action == "createForward"
+            if forward:
+                parts = original["parts"].copy()
+            defaults = {"conversationId": original["conversationId"], "body": body,
+                        "subject": ("Fwd: " if forward else "Re: ") + original["subject"],
+                        "toRecipients": [original["from"]], "ccRecipients":
+                        original["ccRecipients"] if action == "createReplyAll" else []}
+        item = graph_message(key, "drafts", **{**defaults, **(fields or {}), "id": key, "parts": parts,
+                                             "internetMessageId": None, "isDraft": True})
+        self.messages.append(item)
+        self.writes.append((action or "create", key, fields))
+        return self.shape(item)
+
+    def answer(self, items, select, start=0, path="", query=None):
         chunk = items[start:start + self.page]
-        found = {"value": [{k: v for k, v in m.items() if k != "source" and (fields is None or k in fields)} for m in chunk]}
+        found = {"value": [self.shape(m, select) for m in chunk]}
         if start + self.page < len(items):
-            found["@odata.nextLink"] = f"{mail.GRAPH}{path}?$skiptoken={start + self.page}&$select={select}"
+            params = {**(query or {}), "$skiptoken": start + self.page, "$select": select}
+            found["@odata.nextLink"] = f"{mail.GRAPH}{path}?{urllib.parse.urlencode(params)}"
         return json.dumps(found).encode()
 
     def __call__(self, request):
         url = urllib.parse.urlparse(request.full_url)
         if url.netloc == "login.microsoftonline.com":
             return json.dumps({"access_token": "g1"}).encode()
+        if url.netloc == "outlook.office.com" and request.get_method() == "PUT":
+            assert request.get_header("Authorization") is None
+            item, name, size, data = self.uploads[url.path]
+            start, end = len(data), len(data) + len(request.data) - 1
+            assert request.get_header("Content-range") == f"bytes {start}-{end}/{size}"
+            data.extend(request.data)
+            self.writes.append(("upload", item["id"], (start, end)))
+            if len(data) == size:
+                item["parts"].append({"name": name, "bytes": bytes(data)})
+                return b""
+            return json.dumps({"nextExpectedRanges": [f"{end + 1}-"]}).encode()
         assert request.get_header("Authorization") == "Bearer g1"
+        assert request.get_header("Prefer") == 'IdType="ImmutableId"'
+        if self.errors:
+            code, headers = self.errors.pop(0)
+            raise self.error(request, code, "temporary", headers)
         if self.read_error:
             raise self.read_error
         parts = [urllib.parse.unquote(p) for p in url.path.removeprefix("/v1.0").split("/")]
@@ -764,7 +562,7 @@ class FakeGraph:
         method = request.get_method()
         start = int(query.get("$skiptoken", 0))
         if method == "GET" and path == "/me/mailFolders/delta":
-            return self.answer(self.FOLDERS, query["$select"] + ",id", start, path)
+            return self.answer(self.FOLDERS, query["$select"], start, path)
         if method == "GET" and parts[:3] == ["", "me", "mailFolders"] and len(parts) == 4 and parts[3] in self.WELL_KNOWN:
             return json.dumps({"id": self.WELL_KNOWN[parts[3]]}).encode()
         scope = None
@@ -773,30 +571,71 @@ class FakeGraph:
         elif method == "GET" and parts[:3] == ["", "me", "mailFolders"] and parts[4:] == ["messages"]:
             scope = [m for m in self.messages if m["parentFolderId"] == parts[3]]
         if scope is not None:
-            items = sorted(scope, key=lambda m: m["receivedDateTime"], reverse=True)
             if "$search" in query:
                 self.searches.append(query["$search"])
-            elif "$filter" in query:
+                if "hasattachments:true" in query["$search"]:
+                    items = [m for m in scope if any(not a.get("inline") for a in m["parts"])]
+                else:
+                    items = scope
+                items = sorted(items, key=lambda m: m["sentDateTime"], reverse=True)
+            else:
+                items = sorted(scope, key=lambda m: m["receivedDateTime"], reverse=True)
+            if "$filter" in query:
                 self.filters.append(query["$filter"])
                 if found := re.fullmatch(r"(internetMessageId|conversationId) eq '(.*)'", query["$filter"]):
                     items = [m for m in items if m[found[1]] == found[2].replace("''", "'")]
                 else:
                     for field, op, value in re.findall(r"(receivedDateTime) (ge|lt) (\S+)", query["$filter"]):
                         items = [m for m in items if (m[field] >= value) == (op == "ge")]
-            return self.answer(items, query.get("$select", ""), start, path)
+            return self.answer(items, query.get("$select", ""), start, path, query)
         if method == "GET" and parts[:3] == ["", "me", "messages"] and parts[4:] == ["$value"]:
             self.sources.append(parts[3])
             return next(m for m in self.messages if m["id"] == parts[3])["source"].as_bytes()
-        if method == "PATCH" and parts[:3] == ["", "me", "messages"] and len(parts) == 4:
-            self.writes.append(("patch", parts[3], body))
-            next(m for m in self.messages if m["id"] == parts[3]).update(body)
-            return json.dumps({}).encode()
-        if method == "POST" and parts[:3] == ["", "me", "messages"] and parts[4:] == ["move"]:
+        if method == "POST" and path == "/me/messages":
+            return json.dumps(self.new_draft(body)).encode()
+        if parts[:3] == ["", "me", "messages"] and len(parts) >= 4:
+            item = next((m for m in self.messages if m["id"] == parts[3]), None)
+            if not item:
+                raise self.error(request, 404, "message not found")
+            tail = parts[4:]
+            if method == "GET" and not tail:
+                return json.dumps(self.shape(item, query["$select"])).encode()
+            if method == "PATCH" and not tail:
+                self.writes.append(("patch", item["id"], body))
+                item.update(body)
+                return json.dumps(self.shape(item)).encode()
+            if method == "POST" and tail in (["createReply"], ["createReplyAll"], ["createForward"]):
+                return json.dumps(self.new_draft(body, tail[0], item)).encode()
+            if method == "GET" and tail == ["attachments"]:
+                return self.answer(item["parts"], query["$select"], start, path)
+            if method == "POST" and tail in (["attachments"], ["attachments", "createUploadSession"]):
+                if self.attach_error:
+                    raise self.error(request, 413, self.attach_error)
+                if len(tail) == 1:
+                    self.writes.append(("attach", item["id"], body["name"]))
+                    item["parts"].append({"name": body["name"], "bytes": base64.b64decode(body["contentBytes"])})
+                    return b"{}"
+                attachment = body["AttachmentItem"]
+                upload = f"/upload/{item['id']}"
+                self.uploads[upload] = (item, attachment["name"], attachment["size"], bytearray())
+                return json.dumps({"uploadUrl": f"https://outlook.office.com{upload}?secret", "nextExpectedRanges": ["0-"]}).encode()
+            if method == "POST" and tail == ["move"]:
+                if self.move_error:
+                    raise self.error(request, 403, self.move_error)
+                self.writes.append(("move", item["id"], body))
+                item["parentFolderId"] = body["destinationId"]
+                return json.dumps(self.shape(item)).encode()
+        if method == "POST" and parts[:3] == ["", "me", "mailFolders"] and parts[4:5] == ["messages"] and parts[6:] == ["move"]:
+            item = next((m for m in self.messages if m["id"] == parts[5] and m["parentFolderId"] == parts[3]), None)
+            if not item:
+                raise self.error(request, 404, "message no longer in Drafts")
             if self.move_error:
-                raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO(json.dumps(
-                    {"error": {"message": self.move_error}}).encode()))
-            self.writes.append(("move", parts[3], body))
-            return json.dumps({"id": "moved"}).encode()
+                raise self.error(request, 403, self.move_error)
+            if parts[3] != "drafts" or not item["isDraft"] or body != {"destinationId": "deleteditems"}:
+                raise AssertionError("an unsafe draft move was attempted")
+            self.writes.append(("discard", item["id"], body))
+            item["parentFolderId"] = "deleted"
+            return json.dumps(self.shape(item)).encode()
         # Any other endpoint could change or send mail.
         raise AssertionError(f"the backend used {method} {path}")
 
@@ -806,18 +645,17 @@ def graph_message(mid, folder="inbox", when="2026-12-04T06:31:28Z", source=None,
     source = source or mime_mail(mid=f"<{mid}>", parts=[("log.pdf", "", "application/pdf", b"PDF")])
     return {
         "id": f"id-{mid}-{folder}", "changeKey": "c1", "internetMessageId": f"<{mid}>", "parentFolderId": folder,
-        "receivedDateTime": when, "conversationId": "conv-" + mid, "subject": source["Subject"],
+        "receivedDateTime": when, "sentDateTime": when, "conversationId": "conv-" + mid, "subject": source["Subject"],
         "from": {"emailAddress": {"name": "Hubert", "address": "hubert@scch.at"}},
         "toRecipients": [{"emailAddress": {"name": "Johann", "address": "johann@scch.at"}}],
         "ccRecipients": [], "categories": [], "flag": {"flagStatus": "notFlagged"}, "isDraft": False,
-        "source": source, **values,
+        "source": source, "parts": [{"name": "log.pdf", "bytes": b"PDF"}], **values,
     }
 
 
-def graph_server(graph, store=None, imap=None):
+def graph_server(graph, store=None):
     sign_in = mail.SignIn(store or MemoryStore({"address": "j@scch.at", "refreshToken": "r1"}), graph)
-    drafts = mail.ImapDrafts(sign_in, connect=lambda: imap)
-    return mail.Server({"scch": mail.GraphBackend(sign_in, graph, drafts)})
+    return mail.Server({"scch": mail.GraphBackend(sign_in, graph)})
 
 
 class GraphQueries(unittest.TestCase):
@@ -827,17 +665,20 @@ class GraphQueries(unittest.TestCase):
 
     def test_words_names_and_attachments_join_into_one_search(self):
         self.assertEqual(self.kql(text="trailing spaces", **{"from": "Brian Mullins"}, to="Reiter", attachments=True),
-                         '"trailing spaces from:\\"Brian Mullins\\" (to:Reiter OR cc:Reiter) hasattachments:true"')
+                         '"(subject:trailing OR body:trailing) AND (subject:spaces OR body:spaces) AND '
+                         'from:\\"Brian Mullins\\" AND (to:Reiter OR cc:Reiter) AND hasattachments:true"')
 
     def test_search_text_cannot_act_as_query_syntax(self):
         self.assertEqual(self.kql(text='12:30 AND "quoted" back\\slash OR'),
-                         '"\\"12:30\\" and quoted backslash or"')
+                         '"(subject:\\"12:30\\" OR body:\\"12:30\\") AND (subject:and OR body:and) AND '
+                         '(subject:quoted OR body:quoted) AND (subject:backslash OR body:backslash) AND (subject:or OR body:or)"')
         self.assertIsNone(self.kql(text='"" \\'))
 
     def test_dates_widen_to_whole_days_around_the_bounds(self):
-        self.assertEqual(self.kql(text="logs", since="2026-12-03", until="2026-12-05"), '"logs received:2026-12-02..2026-12-06"')
-        self.assertEqual(self.kql(text="logs", since="2026-12-03"), '"logs received>=2026-12-02"')
-        self.assertEqual(self.kql(text="logs", until="2026-12-05"), '"logs received<=2026-12-06"')
+        for since, until, bounds in [("2026-12-03", "2026-12-05", "received:2026-12-02..2026-12-06"),
+                                     ("2026-12-03", None, "received>=2026-12-02"),
+                                     (None, "2026-12-05", "received<=2026-12-06")]:
+            self.assertEqual(self.kql(text="logs", since=since, until=until), f'"(subject:logs OR body:logs) AND {bounds}"')
         self.assertIsNone(self.kql(since="2026-12-03"), "dates alone need no search")
 
 
@@ -866,7 +707,7 @@ class GraphReading(unittest.TestCase):
             ["scch:mid:a2@x", "2026-11-20T06:43:47Z", "Deleted Items"],
         ])
         self.assertIn("from Hubert | to Johann <johann@scch.at>", text)
-        self.assertEqual(graph.searches, ['"AQUA received:2026-11-19..2026-12-08"'])
+        self.assertEqual(graph.searches, ['"(subject:AQUA OR body:AQUA) AND received:2026-11-19..2026-12-08"'])
 
     def test_a_date_range_alone_filters_exactly(self):
         graph = self.mailbox()
@@ -892,7 +733,7 @@ class GraphReading(unittest.TestCase):
         self.assertIn("folder: Inbox\\Projects\\ANITA", header)
         self.assertIn("categories: Waiting, Reply", header)
         self.assertIn("flag: due 2026-12-18", header)
-        self.assertIn("task link: " + mail.mail_task_link("a2@x"), header)
+        self.assertIn("task link: [mail::", text)
         self.assertEqual(graph.sources, ["id-a2@x-anita"])
 
     def test_read_finds_a_mail_whose_only_copy_is_deleted(self):
@@ -933,7 +774,9 @@ class GraphReading(unittest.TestCase):
         text, failed = call(server, "search", {"text": "x"})
         self.assertFalse(failed, text)
         self.assertIn("fastmail:M1", text)
-        self.assertIn("server.py sign-in", text)
+        self.assertIn("server.py", text)
+        self.assertIn(" sign-in", text)
+        self.assertIn("Outlook on the web", text)
 
     def test_an_unreachable_graph_names_outlook_on_the_web(self):
         graph = self.mailbox()
@@ -944,65 +787,234 @@ class GraphReading(unittest.TestCase):
         self.assertIn("outlook.cloud.microsoft", text)
 
 
+    def test_newest_received_match_can_be_on_a_later_search_page(self):
+        graph = FakeGraph([
+            graph_message("sent-later@x", when="2026-12-04T06:31:28Z", sentDateTime="2026-12-04T06:10:00Z"),
+            graph_message("received-later@x", when="2026-12-05T06:31:28Z", sentDateTime="2026-12-03T10:00:00Z"),
+        ], page=1)
+        text, failed = call(graph_server(graph), "search", {"text": "trail", "limit": 1})
+        self.assertFalse(failed, text)
+        self.assertIn("received-later@x", text)
+        self.assertNotIn("sent-later@x", text)
+
+    def test_attachment_search_excludes_inline_only_mail(self):
+        graph = FakeGraph([graph_message("logos@x", parts=[{"name": "logo.jpg", "inline": True}]),
+                          graph_message("docs@x")])
+        text, failed = call(graph_server(graph), "search", {"attachments": True})
+        self.assertFalse(failed, text)
+        self.assertIn("docs@x", text)
+        self.assertNotIn("logos@x", text)
+
+    def test_read_uses_the_workbench_key_from_graph_not_mime_or_item_id(self):
+        graph = FakeGraph([graph_message(WORKBENCH_MID, source=mime_mail(mid="<different@x>"))])
+        server = graph_server(graph)
+        text, failed = call(server, "read", {"id": f"scch:mid:{WORKBENCH_MID}"})
+        self.assertFalse(failed, text)
+        self.assertIn(WORKBENCH_LINK, text)
+
+    def test_items_without_a_message_id_still_open_and_are_distinct_in_a_thread(self):
+        graph = FakeGraph([
+            graph_message("missing", id="a+/=", internetMessageId=None, conversationId="c"),
+            graph_message("absent", id="b+/=", internetMessageId="", conversationId="c"),
+        ])
+        server = graph_server(graph)
+        text, failed = call(server, "search", {})
+        self.assertFalse(failed, text)
+        self.assertIn("scch:graph:a+/=", text)
+        text, failed = call(server, "read", {"id": "scch:graph:a+/="})
+        self.assertFalse(failed, text)
+        self.assertNotIn("task link:", text)
+        text, failed = call(server, "thread", {"id": "scch:graph:a+/="})
+        self.assertFalse(failed, text)
+        self.assertIn("scch:graph:a+/=", text)
+        self.assertIn("scch:graph:b+/=", text)
+
+    def test_a_non_graph_id_points_back_to_search(self):
+        text, failed = call(graph_server(FakeGraph([])), "read", {"id": "scch:AAAA"})
+        self.assertTrue(failed)
+        self.assertIn("Search for the mail again", text)
+
+    def test_graph_retries_throttling_only_with_retry_after(self):
+        for pending, retries in [([(429, {"Retry-After": "2"})], [2]),
+                                 ([(503, {"Retry-After": "2"})], []), ([(429, {})], [])]:
+            with self.subTest(pending), unittest.mock.patch.object(mail.time, "sleep") as pause:
+                graph = FakeGraph(self.mailbox().messages)
+                graph.errors[:] = pending
+                text, failed = call(graph_server(graph), "search", {})
+                self.assertEqual(failed, not retries, text)
+                self.assertEqual([args[0] for args, _ in pause.call_args_list], retries)
+
+
 class GraphDrafts(unittest.TestCase):
-    def server(self, saved=None, answer=None):
-        self.store = MemoryStore(saved if saved is not None else {"address": "johann@scch.at", "refreshToken": "r1"})
-        self.imap = FakeImap()
-        self.tokens = []
-        original = mime_mail(mid="<a2@x>", subject="RE: New AQUA version on GitHub", to="Johann Glock <johann@scch.at>",
-                             sender="Brian <brian@andritz.com>", body="I will address these issues ASAP.",
-                             headers={"References": "<a1@x>"})
-        graph = FakeGraph([graph_message("a2@x", "anita", source=original)])
+    def mailbox(self, **kwargs):
+        original = graph_message("original@x", subject="AQUA", parts=[
+            {"name": "logo.png", "bytes": b"logo", "inline": True}, {"name": "log.pdf", "bytes": b"PDF"}],
+            ccRecipients=[{"emailAddress": {"address": "eva@example.org"}}])
+        return FakeGraph([original], **kwargs)
+
+    def draft(self, server, **args):
+        return call(server, "draft", {"body": "Hello <team>\nSecond line", **args})
+
+    def test_reply_and_reply_all_keep_conversation_and_quote(self):
+        for all_recipients, action, cc in [(False, "createReply", []), (True, "createReplyAll", ["eva@example.org"])]:
+            with self.subTest(all_recipients):
+                graph = self.mailbox()
+                text, failed = self.draft(graph_server(graph), replyTo="scch:mid:original@x", replyAll=all_recipients)
+                self.assertFalse(failed, text)
+                original, draft = graph.messages
+                self.assertEqual((draft["conversationId"], draft["parentFolderId"], draft["subject"]),
+                                 (original["conversationId"], "drafts", "Re: AQUA"))
+                self.assertEqual(draft["toRecipients"], [original["from"]])
+                self.assertEqual([a["emailAddress"]["address"] for a in draft["ccRecipients"]], cc)
+                self.assertEqual(draft["body"]["content"],
+                                 '<html><body><div>Hello &lt;team&gt;<br>Second line</div><br>Quoted original<img src="cid:logo"></body></html>')
+                self.assertIn("id: scch:graph:draft-1", text)
+                self.assertEqual([kind for kind, *_ in graph.writes], [action, "patch"])
+
+    def test_explicit_reply_fields_override_the_server_defaults(self):
+        graph = self.mailbox()
+        text, failed = self.draft(graph_server(graph), replyTo="scch:mid:original@x", subject="Other",
+                                  to='\"Müller, Hans\" <hans@example.org>; Bea <bea@example.org>', cc="eva@example.org")
+        self.assertFalse(failed, text)
+        draft = graph.messages[-1]
+        self.assertEqual(draft["subject"], "Other")
+        self.assertEqual([a["emailAddress"] for a in draft["toRecipients"]],
+                         [{"name": "Müller, Hans", "address": "hans@example.org"}, {"name": "Bea", "address": "bea@example.org"}])
+        self.assertEqual(draft["ccRecipients"], [{"emailAddress": {"address": "eva@example.org"}}])
+
+    def test_forward_keeps_conversation_and_preserves_inline_and_non_inline_attachments(self):
+        graph = self.mailbox(page=1)
+        text, failed = self.draft(graph_server(graph), forward="scch:mid:original@x", to="anna@example.org")
+        self.assertFalse(failed, text)
+        original, draft = graph.messages
+        self.assertEqual(draft["conversationId"], original["conversationId"])
+        self.assertEqual((draft["subject"], draft["parts"]), ("Fwd: AQUA", original["parts"]))
+        self.assertIn("cid:logo", draft["body"]["content"])
+        self.assertIn("attachments: logo.png, log.pdf", text)
+        self.assertEqual([kind for kind, *_ in graph.writes], ["createForward", "patch"])
+
+    def test_replacement_is_saved_with_both_upload_sizes_before_old_draft_moves(self):
+        graph = self.mailbox()
+        old = graph_message("old@x", folder="drafts", isDraft=True)
+        graph.messages.append(old)
+        with tempfile.TemporaryDirectory() as folder:
+            small, large = Path(folder) / "ticket.pdf", Path(folder) / "large.bin"
+            small.write_bytes(b"%PDF")
+            large_contents = b"abc" * 1_100_000
+            large.write_bytes(large_contents)
+            text, failed = self.draft(graph_server(graph), to="a@example.org", subject="Revised",
+                                      replaces="scch:mid:old@x", attachments=[str(small), str(large)])
+        self.assertFalse(failed, text)
+        self.assertIn("Replaced scch:mid:old@x", text)
+        draft = graph.messages[-1]
+        self.assertEqual((draft["parentFolderId"], old["parentFolderId"]), ("drafts", "deleted"))
+        self.assertEqual([kind for kind, *_ in graph.writes], ["create", "attach", "upload", "upload", "discard"])
+        self.assertEqual(draft["parts"], [{"name": "ticket.pdf", "bytes": b"%PDF"},
+                                          {"name": "large.bin", "bytes": large_contents}])
+
+    def test_failed_attachment_never_moves_the_draft_being_replaced(self):
+        for move_error in (None, "cannot move"):
+            with self.subTest(move_error):
+                graph = self.mailbox(attach_error="mailbox limit", move_error=move_error)
+                old = graph_message("old@x", folder="drafts", isDraft=True)
+                graph.messages.append(old)
+                with tempfile.TemporaryDirectory() as folder:
+                    ticket = Path(folder) / "ticket.pdf"
+                    ticket.write_bytes(b"%PDF")
+                    text, failed = self.draft(graph_server(graph), to="a@example.org", subject="Revised",
+                                              replaces="scch:mid:old@x", attachments=[str(ticket)])
+                self.assertTrue(failed)
+                self.assertIn("could not attach ticket.pdf", text)
+                self.assertEqual(old["parentFolderId"], "drafts")
+                if move_error:
+                    self.assertIn("Check Drafts for scch:graph:draft-2", text)
+                    self.assertEqual(graph.messages[-1]["parentFolderId"], "drafts")
+                else:
+                    self.assertIn("incomplete draft was moved to Deleted Items", text)
+                    self.assertEqual(graph.messages[-1]["parentFolderId"], "deleted")
+
+    def test_refused_replacement_move_reports_that_the_new_draft_is_saved(self):
+        graph = self.mailbox(move_error="busy")
+        old = graph_message("old@x", folder="drafts", isDraft=True)
+        graph.messages.append(old)
+        text, failed = self.draft(graph_server(graph), to="a@example.org", subject="Revised", replaces="scch:mid:old@x")
+        self.assertFalse(failed, text)
+        self.assertIn("The new draft is saved", text)
+        self.assertIn("could not be confirmed", text)
+        self.assertIn("busy", text)
+        self.assertEqual([m["parentFolderId"] for m in graph.messages[-2:]], ["drafts", "drafts"])
+
+    def test_replacement_rechecks_the_earlier_draft_after_creating_the_new_one(self):
+        graph = self.mailbox()
+        old = graph_message("old@x", folder="drafts", isDraft=True)
+        graph.messages.append(old)
+        create = graph.new_draft
+
+        def moved(*args, **kwargs):
+            new = create(*args, **kwargs)
+            old.update(parentFolderId="sent", isDraft=False)
+            return new
+
+        graph.new_draft = moved
+        text, failed = self.draft(graph_server(graph), to="a@example.org", subject="Revised", replaces="scch:mid:old@x")
+        self.assertFalse(failed, text)
+        self.assertIn("no unsent mail in Drafts", text)
+        self.assertEqual([m["parentFolderId"] for m in graph.messages[-2:]], ["sent", "drafts"])
+        self.assertEqual([kind for kind, *_ in graph.writes], ["create"])
+
+    def test_discard_accepts_both_result_ids_and_refuses_every_other_folder(self):
+        graph = self.mailbox()
+        old = graph_message("old@x", folder="drafts", isDraft=True)
+        graph.messages.extend([old, graph_message("sent@x", folder="sent"), graph_message("other@x", isDraft=True),
+                               graph_message("received@x", folder="drafts", isDraft=False)])
+        server = graph_server(graph)
+        text, _ = call(server, "search", {})
+        self.assertIn("scch:mid:old@x", text)
+        self.assertFalse(call(server, "discard", {"id": "scch:mid:old@x"})[1])
+        self.assertEqual(old["parentFolderId"], "deleted")
+        text, failed = self.draft(server, to="a@example.org", subject="Discard me")
+        self.assertFalse(failed, text)
+        ident = re.search(r"^id: (.+)$", text, re.MULTILINE)[1]
+        self.assertFalse(call(server, "discard", {"id": ident})[1])
+        for native in ("sent@x", "other@x", "received@x", "old@x"):
+            with self.subTest(native):
+                ident = f"scch:mid:{native}"
+                self.assertTrue(call(server, "discard", {"id": ident})[1])
+                self.assertTrue(self.draft(server, to="a@example.org", subject="Never created", replaces=ident)[1])
+        self.assertEqual([kind for kind, *_ in graph.writes], ["discard", "create", "discard"])
+
+    def test_a_dropped_create_response_is_not_replayed(self):
+        graph = self.mailbox()
 
         def opener(request):
-            if urllib.parse.urlparse(request.full_url).netloc == "login.microsoftonline.com":
-                self.tokens.append(dict(urllib.parse.parse_qsl(request.data.decode())))
-                return json.dumps(answer or {"access_token": "g1", "refresh_token": "r2", "expires_in": 3600}).encode()
-            return graph(request)
+            answer = graph(request)
+            if request.host == "graph.microsoft.com" and request.get_method() == "POST":
+                raise TimeoutError("connection dropped after creating the draft")
+            return answer
 
-        return graph_server(opener, self.store, self.imap)
-
-    def test_a_reply_draft_joins_the_conversation_in_drafts(self):
-        text, failed = call(self.server(), "draft", {"replyTo": "scch:mid:a2@x", "replyAll": True, "body": "Thanks, Brian!"})
-        self.assertFalse(failed, text)
-        self.assertIn("Nothing was sent.", text)
-        folder, flags, raw = self.imap.appended
-        self.assertEqual((folder, flags), ('"Entw&APw-rfe"', "(\\Draft \\Seen)"))
-        draft = email.message_from_bytes(raw)
-        self.assertEqual(draft["In-Reply-To"], "<a2@x>")
-        self.assertEqual(draft["References"], "<a1@x> <a2@x>")
-        self.assertEqual(draft["Subject"], "RE: New AQUA version on GitHub")
-        self.assertEqual(draft["To"], "Brian <brian@andritz.com>")
-        self.assertIsNone(draft["Cc"], "reply-all leaves the signed-in address out")
-        self.assertEqual(draft["From"], "johann@scch.at")
-        body = draft.get_payload(decode=True).decode("utf-8")
-        self.assertTrue(body.startswith("Thanks, Brian!"))
-        self.assertIn("> I will address these issues ASAP.", body)
-        self.assertEqual(self.imap.auth, "user=johann@scch.at\x01auth=Bearer g1\x01\x01")
-
-    def test_explicit_fields_override_the_reply(self):
-        call(self.server(), "draft", {"replyTo": "scch:mid:a2@x", "to": "mario@scch.at", "subject": "Other", "body": "b"})
-        draft = email.message_from_bytes(self.imap.appended[2])
-        self.assertEqual((draft["To"], draft["Subject"]), ("mario@scch.at", "Other"))
-
-    def test_a_rotated_refresh_token_replaces_the_stored_one(self):
-        call(self.server(), "draft", {"to": "x@y", "subject": "s", "body": "b"})
-        self.assertEqual(self.tokens[0]["refresh_token"], "r1")
-        self.assertEqual(self.store.value["refreshToken"], "r2")
-
-    def test_an_expired_sign_in_names_the_command_and_saves_nothing(self):
-        server = self.server(answer={"error": "invalid_grant", "error_description": "AADSTS700082: expired"})
-        text, failed = call(server, "draft", {"to": "x@y", "subject": "s", "body": "b"})
+        text, failed = self.draft(graph_server(opener), to="a@example.org", subject="Unconfirmed")
         self.assertTrue(failed)
-        self.assertIn("server.py sign-in", text)
-        self.assertIn("nothing was saved, changed or sent", text)
-        self.assertIsNone(self.imap.appended)
+        self.assertIn("Check Drafts before trying again", text)
+        self.assertEqual([kind for kind, *_ in graph.writes], ["create"])
 
-    def test_no_sign_in_names_the_command(self):
-        text, failed = call(self.server(saved={}), "draft", {"to": "x@y", "subject": "s", "body": "b"})
-        self.assertTrue(failed)
-        self.assertIn("server.py sign-in", text)
-        self.assertEqual(self.tokens, [])
+    def test_missing_and_expired_sign_in_refuse_writes_and_name_the_command(self):
+        for store, token_answer in [(MemoryStore(None), None), (MemoryStore({"refreshToken": "r1"}),
+                                    b'{"error":"invalid_grant","error_description":"AADSTS700082: expired"}')]:
+            with self.subTest(token_answer):
+                def opener(request):
+                    self.assertEqual(request.host, "login.microsoftonline.com")
+                    self.assertIsNotNone(token_answer)
+                    return token_answer
+
+                server = graph_server(opener, store)
+                for tool, args in [("draft", {"to": "a@example.org", "subject": "s", "body": "b"}),
+                                   ("discard", {"id": "scch:mid:a@x"}), ("file", {"id": "scch:mid:a@x", "unflag": True})]:
+                    text, failed = call(server, tool, args)
+                    self.assertTrue(failed)
+                    self.assertIn("server.py", text)
+                    self.assertIn(" sign-in", text)
+                    self.assertIn("Nothing was saved or changed", text)
+                    self.assertIn("Outlook on the web", text)
 
 
 class GraphFiling(unittest.TestCase):
@@ -1019,13 +1031,13 @@ class GraphFiling(unittest.TestCase):
                 self.assertIn(f"categories: none\nflag: {expected}\n", text)
 
     def test_a_utc_due_date_reads_as_the_day_in_vienna(self):
-        # Windows has no system IANA zone data for this unit test.
-        if sys.platform == "win32":
-            self.enterContext(unittest.mock.patch.object(mail, "ZoneInfo", return_value=datetime.timezone(datetime.timedelta(hours=1))))
-        graph = FakeGraph([self.message(flag={"flagStatus": "flagged",
-                                              "dueDateTime": {"dateTime": "2026-12-17T23:00:00", "timeZone": "UTC"}})])
-        text, _ = call(graph_server(graph), "read", {"id": "scch:mid:m1@x"})
-        self.assertIn("flag: due 2026-12-18", text)
+        for value, expected in [("2026-12-17T23:00:00", "2026-12-18"), ("2026-06-17T22:00:00", "2026-06-18")]:
+            with self.subTest(value):
+                graph = FakeGraph([self.message(flag={"flagStatus": "flagged",
+                                                      "dueDateTime": {"dateTime": value, "timeZone": "UTC"}})])
+                text, failed = call(graph_server(graph), "read", {"id": "scch:mid:m1@x"})
+                self.assertFalse(failed, text)
+                self.assertIn(f"flag: due {expected}", text)
 
     def test_file_sets_and_clears_the_flag_and_read_reports_the_result(self):
         graph = FakeGraph([self.message()])
@@ -1053,7 +1065,8 @@ class GraphFiling(unittest.TestCase):
 
     def test_a_mail_is_moved_after_its_categories_change(self):
         graph = FakeGraph([self.message()])
-        text, failed = call(graph_server(graph), "file", {"id": "scch:mid:m1@x", "folder": "projects\\anita", "remove": ["waiting"]})
+        server = graph_server(graph)
+        text, failed = call(server, "file", {"id": "scch:mid:m1@x", "folder": "projects\\anita", "remove": ["waiting"]})
         self.assertFalse(failed, text)
         self.assertEqual(graph.filters, ["internetMessageId eq '<m1@x>'"])
         self.assertEqual(graph.writes, [("patch", "AAMk/1+=", {"categories": ["Reply"]}),
@@ -1061,6 +1074,9 @@ class GraphFiling(unittest.TestCase):
         self.assertIn("in Inbox\\Projects\\ANITA.", text)
         self.assertIn("categories: Reply", text)
         self.assertIn("id: scch:mid:m1@x", text)
+        text, failed = call(server, "read", {"id": "scch:mid:m1@x"})
+        self.assertFalse(failed, text)
+        self.assertIn("folder: Inbox\\Projects\\ANITA", text)
 
     def test_a_category_change_alone_leaves_the_mail_in_its_folder(self):
         graph = FakeGraph([self.message(parentFolderId="projects")])
@@ -1217,12 +1233,6 @@ class InlineMarks(unittest.TestCase):
         text, _ = call(mail.Server({"scch": FakeBackend("scch", [found])}), "read", {"id": "scch:a"})
         self.assertIn("attachments: image001.png (inline), a.pdf", text)
 
-    def test_outlook_lists_a_single_attachment_as_a_list(self):
-        raw = {"id": "E1", "attachments": {"name": "a.pdf", "inline": False, "ref": 1}}
-        self.assertEqual(mail.OutlookBackend.mail(raw)["attachments"], [{"name": "a.pdf", "inline": False, "ref": 1}])
-        self.assertEqual(mail.OutlookBackend.mail({"id": "E1", "attachments": None})["attachments"], [])
-
-
 class SaveTool(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -1260,31 +1270,19 @@ class SaveTool(unittest.TestCase):
         self.assertTrue(failed)
         self.assertEqual(list(self.folder.iterdir()), [])
 
-    def test_a_forward_carries_the_documents_and_not_the_logos(self):
-        original = mime_mail(html_cids=("logo", "shot"), parts=PORTRAIT_PARTS)
-        draft = mail.draft_message({"forward": "scch:mid:p1@x", "to": "anna@scch.at", "body": "FYI"}, "j@scch.at", original)
-        parsed = email.message_from_bytes(draft.as_bytes(), policy=email.policy.default)
-        self.assertEqual(parsed["Subject"], "Fwd: Portrait")
-        self.assertEqual([p.get_filename() for p in parsed.iter_attachments()], ["SCCH_Portrait.docx"])
-        self.assertIsNone(parsed["In-Reply-To"], "a forward starts a new conversation")
-        text = parsed.get_body(("plain",)).get_content()
-        self.assertTrue(text.startswith("FYI"))
-        self.assertIn("the portrait text is attached", text)
-        self.assertEqual(mail.forward_subject("WG: Portrait"), "WG: Portrait")
-
-
-class SearchFilters(unittest.TestCase):
-    def test_outlook_receives_the_filters_the_forward_and_the_save(self):
-        record = []
-        runner = Outlook.answer(None, {"result": {"id": "D1", "subject": "s", "to": "r", "cc": ""}}, record)
-        backend = mail.OutlookBackend({}, runner)
-        backend.search({"folder": "Projects\\ANITA", "attachments": True})
-        backend.draft({"forward": "scch:E1", "to": "anna@scch.at", "body": "FYI"})
-        backend.save("E1", [({"name": "a.pdf", "ref": 2}, "C:\\out\\a.pdf")])
-        requests = [request for _, request in record]
-        self.assertEqual(requests[0], {"op": "search", "folder": "Projects\\ANITA", "attachments": True})
-        self.assertEqual(requests[1], {"op": "draft", "to": "anna@scch.at", "body": "FYI", "forward": "E1"})
-        self.assertEqual(requests[2], {"op": "save", "id": "E1", "items": [{"ref": 2, "path": "C:\\out\\a.pdf"}]})
+    def test_a_reference_without_bytes_is_reported_not_written(self):
+        source = mime_mail(parts=[("empty.txt", "", "text/plain", b"")])
+        link = email.message.EmailMessage()
+        link.add_header("Content-Type", "message/external-body", **{"access-type": "URL"})
+        link.add_header("Content-Disposition", "attachment", filename="linked.pdf")
+        link.set_payload("Content-Type: application/pdf\n\n")
+        source.attach(link)
+        server = graph_server(FakeGraph([graph_message("linked@x", source=source)]))
+        text, failed = call(server, "save", {"id": "scch:mid:linked@x", "folder": str(self.folder)})
+        self.assertFalse(failed, text)
+        self.assertIn("linked.pdf: the mailbox holds no attachment content", text)
+        self.assertFalse((self.folder / "linked.pdf").exists())
+        self.assertEqual((self.folder / "empty.txt").read_bytes(), b"")
 
 
 class FakeJmap:

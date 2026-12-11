@@ -172,11 +172,6 @@ describe("release tree", () => {
 			/rule missing: rules\/project-handoff\.md/,
 		],
 		[
-			"missing Outlook adapter",
-			(root: string) => rmSync(join(root, PAYLOAD, "mail", "outlook.ps1")),
-			/MCP server file missing: mail\/outlook\.ps1/,
-		],
-		[
 			"missing declared mail launcher",
 			(root: string) => rmSync(join(root, PAYLOAD, "mail", "server.py")),
 			/MCP server file missing: mail\/server\.py/,

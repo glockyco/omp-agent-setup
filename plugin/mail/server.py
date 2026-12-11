@@ -2,9 +2,7 @@
 """Local MCP server that lets agents search, read, file, save attachments of and draft mail, and never send it.
 
 Backends:
-  scch      on Windows, classic Outlook through COM, run by outlook.ps1. Elsewhere, the SCCH
-            mailbox through Microsoft Graph and IMAP drafts, both with a sign-in of the server's
-            own (`server.py sign-in`)
+  scch      Microsoft Graph with the server's own sign-in (`server.py sign-in`)
   fastmail  Fastmail over JMAP: private mail, the accounts Fastmail fetches and the imported AAU
             mailbox. Reading uses a token that may only read mail. Drafts use a second token that
             may write mail but has no permission to send it.
@@ -16,10 +14,8 @@ fastmailTokenFile, fastmailDraftTokenFile, fastmailAddresses and serviceAddresse
 import base64
 import hashlib
 import http.server
-import imaplib
 import secrets
 import socket
-import ssl
 import threading
 import time
 import urllib.parse
@@ -28,12 +24,11 @@ from collections.abc import Callable
 import datetime
 import email
 import email.message
-import email.errors
-import email.headerregistry
 import email.header
 import email.utils
 import fnmatch
 import mimetypes
+from html import escape
 from html.parser import HTMLParser
 import json
 import os
@@ -44,9 +39,17 @@ import sys
 import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
+from contextlib import ExitStack
+from functools import cache
+from heapq import nlargest
+from shlex import join as shell_join
+from tempfile import NamedTemporaryFile
+
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
 
 PROTOCOL = "2025-11-25"
-HERE = Path(__file__).resolve().parent
 DEFAULT_CONFIG = "~/.config/omp-mail/config.json"
 DEFAULT_TOKEN = "~/.config/credentials/fastmail-token"
 DEFAULT_DRAFT_TOKEN = "~/.config/credentials/fastmail-draft-token"
@@ -54,11 +57,6 @@ SESSION_URL = "https://api.fastmail.com/jmap/session"
 JMAP_CORE = "urn:ietf:params:jmap:core"
 JMAP_MAIL = "urn:ietf:params:jmap:mail"
 BODY_LIMIT = 20000
-SCCH_IMAP_HOST = "outlook.office365.com"
-# The LIST attributes that name the Drafts and Deleted Items folders in any language (RFC 6154).
-DRAFTS_FLAG = "\\drafts"
-TRASH_FLAG = "\\trash"
-LOCAL_TIMEOUT = 60
 ROUTES = {
     "scch": "Outlook on the web still has SCCH mail: https://outlook.cloud.microsoft/mail/",
     "fastmail": "Fastmail on the web still has private mail: https://app.fastmail.com/",
@@ -188,117 +186,7 @@ def folder_matches(path: str, wanted: str) -> bool:
     return normal(wanted) in normal(path)
 
 
-# --- scch: classic Outlook ------------------------------------------------------------------
-
-Runner = Callable[[list[str], int, bytes], subprocess.CompletedProcess]
-
-
-def run_process(command: list[str], timeout: int, payload: bytes) -> subprocess.CompletedProcess:
-    return subprocess.run(command, capture_output=True, timeout=timeout, input=payload)
-
-
-class OutlookBackend:
-    name = "scch"
-
-    def __init__(self, config: dict, runner: Runner = run_process):
-        self.runner = runner
-        # Keep the script and mail contents off the size-limited Windows command line.
-        path = str(HERE / "outlook.ps1").replace("'", "''")
-        program = f"& ([ScriptBlock]::Create([IO.File]::ReadAllText('{path}')))"
-        encoded = base64.b64encode(program.encode("utf-16-le")).decode("ascii")
-        self.command = ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
-
-    def call(self, request: dict):
-        timeout, where = LOCAL_TIMEOUT, "classic Outlook on this computer"
-        try:
-            done = self.runner(self.command, timeout, json.dumps(request).encode("ascii"))
-        except subprocess.TimeoutExpired:
-            raise Unreachable(f"{where} did not answer within {timeout} seconds") from None
-        except OSError as exc:
-            raise Unreachable(f"cannot start {self.command[0]}: {exc}") from None
-        text = done.stdout.decode("utf-8", errors="replace").strip()
-        try:
-            answer = json.loads(text)
-        except ValueError:
-            detail = (done.stderr.decode("utf-8", errors="replace") or text).strip()[:300]
-            raise Unreachable(f"{where} gave no answer: {detail or f'exit code {done.returncode}'}") from None
-        if "error" in answer:
-            if request["op"] == "search":
-                raise Unreachable(f"Outlook failed: {answer['error']}")
-            raise MailError(f"Outlook failed: {answer['error']}")
-        return answer["result"]
-
-    @classmethod
-    def mail(cls, raw: dict) -> dict:
-        found = {**raw, "id": f"scch:{raw['id']}"}
-        if "attachments" in raw:
-            found["attachments"] = cls.listed(raw["attachments"])
-        if "categories" in raw:
-            names = raw["categories"]
-            found["categories"] = [names] if isinstance(names, str) else list(names or [])
-        return found
-
-    @staticmethod
-    def listed(value) -> list[dict]:
-        # PowerShell's switch unrolls a one-element array, so a single match arrives as an
-        # object, and ConvertTo-Json writes no matches as an empty object.
-        if isinstance(value, dict):
-            return [value] if value else []
-        return list(value or [])
-
-    def search(self, query: dict) -> list[dict]:
-        keys = ("text", "from", "to", "since", "until", "limit", "folder", "attachments")
-        request = {"op": "search", **{k: query[k] for k in keys if query.get(k)}}
-        return [self.mail(m) for m in self.listed(self.call(request))]
-
-    def read(self, native: str) -> dict:
-        return self.mail(self.call({"op": "read", "id": native}))
-
-    def thread(self, native: str) -> list[dict]:
-        return [self.mail(m) for m in self.listed(self.call({"op": "thread", "id": native}))]
-
-    def draft(self, args: dict) -> dict:
-        request = {"op": "draft", **{k: args[k] for k in ("to", "cc", "subject", "body", "replyAll", "attachments") if args.get(k)}}
-        if args.get("replyTo"):
-            request["replyTo"] = self.native(args["replyTo"], "a reply draft needs the id of an SCCH mail")
-        if args.get("forward"):
-            request["forward"] = self.native(args["forward"], "only SCCH mail can be forwarded into SCCH Drafts")
-        if args.get("replaces"):
-            request["replaces"] = self.native(args["replaces"], "only SCCH drafts can be replaced")
-        saved = self.call(request)
-        saved["id"] = f"scch:{saved['id']}"
-        # ConvertTo-Json writes a one-element array as its element.
-        names = saved.get("attachments")
-        saved["attachments"] = [names] if isinstance(names, str) else list(names or [])
-        return saved
-
-    def discard(self, native: str) -> dict:
-        return self.call({"op": "discard", "id": native})
-
-    def file(self, native: str, parts: list[str] | None, add: list[str], remove: list[str],
-             due: str | None, unflag: bool) -> dict:
-        request = {"op": "file", "id": native, "add": add, "remove": remove}
-        if parts is not None:
-            request["folder"] = parts
-        if due is not None:
-            request["due"] = due
-        if unflag:
-            request["unflag"] = True
-        return self.mail(self.call(request))
-
-    def save(self, native: str, items: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
-        """Outlook writes each attachment itself, to the path the server chose."""
-        self.call({"op": "save", "id": native, "items": [{"ref": a["ref"], "path": path} for a, path in items]})
-        return []
-
-    def native(self, value: str, refusal: str) -> str:
-        backend, native = split_id(value)
-        if backend != self.name:
-            raise MailError(refusal)
-        return native
-
-
-# --- MIME: the parsed mail that the Mac reads from Graph and builds drafts from -------------
+# --- MIME: message text and attachments from Graph -------------------------------------------
 
 def unfold(value: object) -> str:
     """Raw headers keep their folding line breaks, which a new header must not carry."""
@@ -316,31 +204,29 @@ def header(message, name: str) -> str:
     return decoded(unfold(value))
 
 
-def addresses(message, *names: str) -> list[tuple[str, str]]:
-    """Splits the raw, still encoded headers first, so a comma inside an encoded name stays in the name."""
-    raw = [unfold(message.get(n, "")) for n in names]
-    return [(decoded(name), address) for name, address in email.utils.getaddresses(raw) if address]
-
-
 def message_text(message) -> tuple[str, list[dict]]:
-    """The mail's text and its attachments. Each attachment has its name, whether the HTML body shows
-    it inline, its position as ref and its MIME part."""
+    """Return the visible body and each attachment, without walking into attached messages."""
     plain, markup, html, attachments = [], [], [], []
-    for part in message.walk():
-        if part.is_multipart():
-            continue
+
+    def visit(part) -> None:
         name = part.get_filename()
-        cid = attachment_cid(part)
+        cid = (part.get("Content-ID") or "").strip().strip("<>").lower()
+        kind = part.get_content_type()
         if name or part.get_content_disposition() == "attachment" or (cid and part.get_content_maintype() != "text"):
             attachments.append({"name": decoded(name) if name else "(unnamed)", "cid": cid, "part": part})
-            continue
-        payload = part.get_payload(decode=True) or b""
-        text = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
-        if part.get_content_type() == "text/plain":
-            plain.append(text)
-        elif part.get_content_type() == "text/html":
-            html.append(text)
-            markup.append(html_text(text))
+        elif part.is_multipart():
+            for child in part.get_payload():
+                visit(child)
+        elif kind in ("text/plain", "text/html"):
+            payload = part.get_payload(decode=True) or b""
+            text = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+            if kind == "text/plain":
+                plain.append(text)
+            else:
+                html.append(text)
+                markup.append(html_text(text))
+
+    visit(message)
     shown = referenced_cids("\n".join(html))
     for ref, attachment in enumerate(attachments):
         cid = attachment.pop("cid")
@@ -348,8 +234,12 @@ def message_text(message) -> tuple[str, list[dict]]:
     return "\n".join(plain or markup), attachments
 
 
-def attachment_cid(part) -> str:
-    return (part.get("Content-ID") or "").strip().strip("<>").lower()
+def attachment_bytes(part) -> bytes | None:
+    if part.get_content_type() == "message/external-body":
+        return None
+    if part.get_content_type() == "message/rfc822" and part.is_multipart():
+        return part.get_payload(0).as_bytes()
+    return part.get_payload(decode=True)
 
 
 def listed_attachments(attachments: list[dict]) -> list[dict]:
@@ -358,7 +248,7 @@ def listed_attachments(attachments: list[dict]) -> list[dict]:
 
 
 
-# --- scch writes elsewhere: IMAP drafts and Graph filing with a sign-in of the server's own -
+# --- SCCH sign-in ---------------------------------------------------------------------------
 
 Opener = Callable[[urllib.request.Request], bytes]
 
@@ -368,16 +258,23 @@ def open_url(request: urllib.request.Request) -> bytes:
         return response.read()
 
 
-# Thunderbird's public Microsoft registration (OAuth2Providers.sys.mjs). SCCH lets it reach
-# IMAP without admin approval, which an own registration would need.
+# Thunderbird's public Microsoft registration (OAuth2Providers.sys.mjs).
 CLIENT_ID = "9e5f94bc-e8a4-4e73-b8be-63364c29d753"
 AUTHORITY = "https://login.microsoftonline.com/organizations/oauth2/v2.0"
-IMAP_SCOPE = "https://outlook.office.com/IMAP.AccessAsUser.All offline_access"
-# The refresh token of the IMAP sign-in also yields Graph tokens for Thunderbird's registration.
 GRAPH_SCOPE = "https://graph.microsoft.com/Mail.ReadWrite offline_access"
 GRAPH = "https://graph.microsoft.com/v1.0"
 KEYCHAIN_SERVICE = "omp-mail-scch"
-SIGN_IN = f"run `python {Path(__file__).resolve()} sign-in` on this computer and sign in to the SCCH account in the browser"
+
+
+def sign_in_command() -> str:
+    parts = (sys.executable, str(Path(__file__).resolve()), "sign-in")
+    if sys.platform == "win32":
+        return "& " + " ".join("'" + part.replace("'", "''") + "'" for part in parts[:2]) + " sign-in"
+    return shell_join(parts)
+
+
+SIGN_IN_COMMAND = sign_in_command()
+SIGN_IN = f"Run `{SIGN_IN_COMMAND}` on this computer and sign in to the SCCH account in the browser."
 # `security -i` reads at most 4096 bytes per line and runs the rest as another command.
 KEYCHAIN_LINE = 4096
 
@@ -394,7 +291,7 @@ class Keychain:
         try:
             return self.runner(["/usr/bin/security", *command], capture_output=True, **kw)
         except OSError:
-            raise MailError("the SCCH sign-in outside Windows needs the macOS keychain, which this computer doesn't have. Nothing was changed or sent.") from None
+            raise MailError("cannot use the macOS Keychain to store the SCCH sign-in") from None
 
     def load(self) -> dict | None:
         done = self.run(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", "scch", "-w"])
@@ -416,6 +313,73 @@ class Keychain:
         done = self.run(["-i"], input=command)
         if done.returncode != 0:
             raise MailError(f"cannot store the sign-in in the keychain (security exit code {done.returncode})")
+
+
+if sys.platform == "win32":
+    class _DataBlob(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("data", ctypes.c_void_p)]
+
+    def _dpapi(data: bytes, *, protect: bool) -> bytes:
+        crypt = ctypes.WinDLL("crypt32", use_last_error=True)
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        transform = crypt.CryptProtectData if protect else crypt.CryptUnprotectData
+        transform.argtypes = [ctypes.POINTER(_DataBlob), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                              ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(_DataBlob)]
+        transform.restype = wintypes.BOOL
+        kernel.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel.LocalFree.restype = ctypes.c_void_p
+        source = ctypes.create_string_buffer(data, len(data))
+        incoming, outgoing = _DataBlob(len(data), ctypes.addressof(source)), _DataBlob()
+        # CRYPTPROTECT_UI_FORBIDDEN. With no machine flag, the credential belongs to this user.
+        if not transform(ctypes.byref(incoming), None, None, None, None, 1, ctypes.byref(outgoing)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return ctypes.string_at(outgoing.data, outgoing.size)
+        finally:
+            kernel.LocalFree(outgoing.data)
+
+
+class WindowsSignInStore:
+    @property
+    def path(self) -> Path:
+        if not (root := os.environ.get("LOCALAPPDATA")):
+            raise MailError("cannot find the Windows SCCH sign-in store because LOCALAPPDATA is not set")
+        return Path(root) / "omp-mail" / "scch-sign-in.dpapi"
+
+    def load(self) -> dict | None:
+        path = self.path
+        try:
+            try:
+                ciphertext = path.read_bytes()
+            except FileNotFoundError:
+                return None
+            value = json.loads(_dpapi(ciphertext, protect=False))
+            if not isinstance(value, dict) or not all(isinstance(value.get(k), str) and value[k]
+                                                      for k in ("address", "refreshToken")):
+                raise ValueError("invalid credential")
+            return value
+        except (OSError, ValueError):
+            raise MailError(f"cannot read the Windows SCCH sign-in at {path}. {SIGN_IN} {ROUTES['scch']}") from None
+
+    def save(self, value: dict) -> None:
+        path = self.path
+        try:
+            ciphertext = _dpapi(json.dumps(value).encode("utf-8"), protect=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            handle = NamedTemporaryFile(dir=path.parent, delete=False)
+            temporary = Path(handle.name)
+            try:
+                with handle:
+                    handle.write(ciphertext)
+                temporary.replace(path)
+            finally:
+                temporary.unlink(missing_ok=True)
+        except OSError:
+            raise MailError(f"cannot store the Windows SCCH sign-in at {path}. {ROUTES['scch']}") from None
+
+
+def credential_store():
+    return WindowsSignInStore() if sys.platform == "win32" else Keychain()
 
 
 def post_form(url: str, fields: dict, opener: Opener) -> dict:
@@ -468,7 +432,7 @@ class _Redirect6(http.server.ThreadingHTTPServer):
 
 def sign_in(store=None, opener: Opener = open_url, browser: Callable[[str], object] = webbrowser.open) -> str:
     """Signs in through the system browser with PKCE and stores the refresh token and address."""
-    store = store or Keychain()
+    store = store if store is not None else credential_store()
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
     state = secrets.token_urlsafe(16)
@@ -485,31 +449,36 @@ def sign_in(store=None, opener: Opener = open_url, browser: Callable[[str], obje
         listener.query, listener.answered = None, answered
         threading.Thread(target=listener.serve_forever, daemon=True).start()
     redirect = f"http://localhost:{port}"
-    scope = IMAP_SCOPE + " openid email"
+    scope = GRAPH_SCOPE + " openid email"
     link = f"{AUTHORITY}/authorize?" + urllib.parse.urlencode({
         "client_id": CLIENT_ID, "response_type": "code", "redirect_uri": redirect, "scope": scope,
         "code_challenge": challenge, "code_challenge_method": "S256", "state": state, "prompt": "select_account"})
-    print(f"Sign in to the SCCH account in the browser. If no browser opens, open this link:\n{link}", file=sys.stderr)
-    browser(link)
-    answered.wait(300)
-    for listener in listeners:
-        listener.shutdown()
-        listener.server_close()
+    try:
+        print(f"Sign in to the SCCH account in the browser. If no browser opens, open this link:\n{link}", file=sys.stderr)
+        browser(link)
+        answered.wait(300)
+    finally:
+        for listener in listeners:
+            listener.shutdown()
+            listener.server_close()
     query = next((l.query for l in listeners if l.query), {})
     if not query:
         raise MailError("no answer from the browser within 5 minutes")
-    if "error" in query:
-        raise MailError(f"the sign-in failed: {query.get('error_description', query['error'])[0]}")
-    if query.get("state", [""])[0] != state or not query.get("code"):
+    if query.get("state", [""])[0] != state:
         raise MailError("the sign-in failed: the browser's answer doesn't belong to this sign-in")
+    if "error" in query:
+        raise MailError(f"the sign-in failed: {oauth_reason({k: v[0] for k, v in query.items()})}")
     answer = post_form(f"{AUTHORITY}/token", {
         "client_id": CLIENT_ID, "grant_type": "authorization_code", "code": query["code"][0],
         "redirect_uri": redirect, "code_verifier": verifier, "scope": scope}, opener)
-    if "refresh_token" not in answer or "id_token" not in answer:
-        raise MailError(f"the sign-in failed: {answer.get('error_description') or answer.get('error') or 'no token in the answer'}")
-    claims = token_claims(answer["id_token"])
-    address = claims.get("email") or claims.get("preferred_username")
-    if not address:
+    if not answer.get("refresh_token") or not answer.get("id_token") or not graph_token(answer):
+        raise MailError(f"the sign-in failed: {oauth_reason(answer)}")
+    try:
+        claims = token_claims(answer["id_token"])
+        address = claims.get("email") or claims.get("preferred_username")
+    except (AttributeError, IndexError, ValueError):
+        raise MailError("the sign-in failed: Microsoft's answer held an invalid account identifier") from None
+    if not isinstance(address, str) or not address:
         raise MailError("the sign-in failed: Microsoft's answer names no mail address")
     store.save({"address": address, "refreshToken": answer["refresh_token"]})
     return address
@@ -518,10 +487,6 @@ def sign_in(store=None, opener: Opener = open_url, browser: Callable[[str], obje
 def recipients(value: str) -> list[tuple[str, str]]:
     """Agents write recipients as Outlook does, separated by semicolons."""
     return [p for p in email.utils.getaddresses([value.replace(";", ",")]) if p[1]]
-
-
-def address_list(pairs: list[tuple[str, str]]) -> list[email.headerregistry.Address]:
-    return [email.headerregistry.Address(display_name=name, addr_spec=address) for name, address in pairs]
 
 
 def reply_subject(subject: str) -> str:
@@ -540,184 +505,61 @@ def forwarded_text(sender: str, date: str, subject: str, to: str, cc: str, text:
     return "\n".join([*lines, "", text, ""])
 
 
-def draft_message(args: dict, address: str, original=None) -> email.message.EmailMessage:
-    """Builds the draft as a reply in the original's conversation, as a forward of the original with its
-    attachments, or as a new mail. A forward quotes the original as text, so it carries the attachments
-    that aren't inline and leaves out the images its HTML body showed."""
-    draft = email.message.EmailMessage()
-    draft["From"] = address
-    to, cc, subject, body = [], [], "", args.get("body") or ""
-    forwarded, mid, references = [], "", ""
-    if original is not None and args.get("forward"):
-        text, attachments = message_text(original)
-        forwarded = [a for a in attachments if not a["inline"]]
-        subject = forward_subject(header(original, "Subject"))
-        body += forwarded_text(header(original, "From"), header(original, "Date"), header(original, "Subject"),
-                               header(original, "To"), header(original, "Cc"), text)
-    elif original is not None:
-        own = address.lower()
-        to = addresses(original, "Reply-To") or addresses(original, "From")
-        if args.get("replyAll"):
-            known = {a.lower() for _, a in to} | {own}
-            cc = [p for p in addresses(original, "To", "Cc") if p[1].lower() not in known]
-        subject = reply_subject(header(original, "Subject"))
-        mid = header(original, "Message-ID")
-        references = " ".join(filter(None, [header(original, "References"), mid]))
-        quoted = "\n".join("> " + line for line in message_text(original)[0].splitlines())
-        body += f"\n\nOn {header(original, 'Date')}, {header(original, 'From')} wrote:\n{quoted}\n"
-    to = recipients(args["to"]) if args.get("to") else to
-    cc = recipients(args["cc"]) if args.get("cc") else cc
-    subject = args.get("subject") or subject
-    if not to:
-        raise MailError("a forward needs recipients in to" if args.get("forward") else "a new mail needs to and subject")
-    try:
-        draft["To"], draft["Subject"] = address_list(to), subject
-        if cc:
-            draft["Cc"] = address_list(cc)
-        if mid:
-            draft["In-Reply-To"] = mid
-            draft["References"] = references
-    except (ValueError, email.errors.HeaderParseError) as exc:
-        raise MailError(f"the draft has an invalid header: {exc}") from None
-    draft["Date"] = email.utils.formatdate(localtime=True)
-    draft["Message-ID"] = email.utils.make_msgid(domain=address.rpartition("@")[2] or None)
-    draft.set_content(body)
-    for path in args.get("attachments") or []:
-        kind = mimetypes.guess_type(path)[0] or "application/octet-stream"
-        maintype, _, subtype = kind.partition("/")
-        draft.add_attachment(Path(path).read_bytes(), maintype=maintype, subtype=subtype, filename=Path(path).name)
-    for attachment in forwarded:
-        part = attachment["part"]
-        draft.add_attachment(part.get_payload(decode=True), maintype=part.get_content_maintype(),
-                             subtype=part.get_content_subtype(), filename=attachment["name"])
-    return draft
+def oauth_reason(answer: dict) -> str:
+    """Report the provider's error code without echoing an authorization response."""
+    code = answer.get("error", "")
+    code = code if re.fullmatch(r"[a-zA-Z0-9_]+", code) else "no usable Graph token in the answer"
+    detail = re.search(r"\bAADSTS\d+\b", answer.get("error_description", ""))
+    return f"{code} ({detail[0]})" if detail else code
+
+
+def graph_token(answer: dict) -> str | None:
+    # OAuth permits omission of scope when the granted scope equals the one requested.
+    if "scope" in answer:
+        scopes = {scope.removeprefix("https://graph.microsoft.com/") for scope in answer["scope"].lower().split()}
+        if "mail.readwrite" not in scopes or any(p.startswith("mail.") and p != "mail.readwrite" for p in scopes):
+            return None
+    return answer.get("access_token")
 
 
 class SignIn:
-    """The server's own SCCH sign-in. One refresh token yields an access token per scope, so IMAP
-    drafts and Graph share it."""
+    """One Graph access token in memory and one rotating refresh token in the host store."""
 
     def __init__(self, store=None, opener: Opener = open_url):
-        self.store = store or Keychain()
+        self.store = store if store is not None else credential_store()
         self.opener = opener
-        self.access: dict[str, tuple[str, str, float]] = {}
+        self.access: tuple[str, float] | None = None
 
-    def token(self, scope: str) -> tuple[str, str]:
-        cached = self.access.get(scope)
-        if cached and cached[2] > time.time():
-            return cached[0], cached[1]
+    def token(self) -> str:
+        if self.access and self.access[1] > time.monotonic():
+            return self.access[0]
         saved = self.store.load()
         if not saved:
-            raise SignInError(f"no sign-in for the SCCH mailbox is stored, so nothing was saved, changed or sent. To sign in, {SIGN_IN}.")
+            raise sign_in_required("no sign-in for the SCCH mailbox is stored")
         answer = post_form(f"{AUTHORITY}/token", {
             "client_id": CLIENT_ID, "grant_type": "refresh_token",
-            "refresh_token": saved["refreshToken"], "scope": scope}, self.opener)
-        if "access_token" not in answer:
-            reason = answer.get("error_description") or answer.get("error")
-            raise SignInError(f"the SCCH sign-in is no longer valid ({reason}), so nothing was saved, changed or sent. To sign in again, {SIGN_IN}.")
+            "refresh_token": saved["refreshToken"], "scope": GRAPH_SCOPE}, self.opener)
+        access = graph_token(answer)
+        if not access:
+            raise sign_in_required(f"the SCCH sign-in is no longer valid ({oauth_reason(answer)})")
         if answer.get("refresh_token"):
-            # Microsoft rotates refresh tokens, so the new one replaces the stored one.
             self.store.save({**saved, "refreshToken": answer["refresh_token"]})
-        self.access[scope] = (saved["address"], answer["access_token"], time.time() + int(answer.get("expires_in", 3600)) - 60)
-        return saved["address"], answer["access_token"]
+        self.access = access, time.monotonic() + int(answer.get("expires_in", 3600)) - 60
+        return access
 
 
-class ImapDrafts:
-    """Saves, replaces and discards drafts in the SCCH mailbox's Drafts folder. Discarding moves a
-    draft to Deleted Items. It never touches another folder's mail."""
-
-    def __init__(self, sign_in: SignIn, connect: Callable[[], imaplib.IMAP4] | None = None):
-        self.sign_in = sign_in
-        self.connect = connect or (lambda: imaplib.IMAP4_SSL(SCCH_IMAP_HOST, 993, ssl_context=ssl.create_default_context(),
-                                                             timeout=LOCAL_TIMEOUT))
-
-    def token(self) -> tuple[str, str]:
-        return self.sign_in.token(IMAP_SCOPE)
-
-    @staticmethod
-    def special_folder(listing: list, flag: str, fallback: str) -> str:
-        """The folder whose LIST attributes carry the flag, such as \\drafts or \\trash."""
-        for line in listing:
-            text = line.decode("utf-8", errors="replace") if isinstance(line, bytes) else str(line)
-            match = re.match(r'\((?P<flags>[^)]*)\) (?:"[^"]*"|NIL) (?P<name>.+)$', text)
-            if match and flag in match["flags"].lower():
-                return match["name"].strip('"')
-        return fallback
-
-    def session(self, work: Callable[[imaplib.IMAP4, list], dict]) -> dict:
-        """Signs in, runs the work with the folder listing and always logs out."""
-        address, access = self.token()
-        try:
-            imap = self.connect()
-            try:
-                imap.authenticate("XOAUTH2", lambda _: f"user={address}\x01auth=Bearer {access}\x01\x01".encode("utf-8"))
-                return work(imap, imap.list()[1] or [])
-            finally:
-                try:
-                    imap.logout()
-                except (imaplib.IMAP4.error, OSError):
-                    pass
-        except imaplib.IMAP4.error as exc:
-            raise MailError(f"the SCCH mailbox refused the request: {str(exc).rstrip('.')}. Nothing was sent.") from None
-        except OSError as exc:
-            raise Unreachable(f"the SCCH mailbox cannot be reached over IMAP: {exc}") from None
-
-    @staticmethod
-    def find_draft(imap: imaplib.IMAP4, listing: list, native: str, action: str) -> bytes:
-        """The UID of the mail with this Message-ID in the Drafts folder, which keeps sent and received mail out of reach."""
-        wanted = native.removeprefix("mid:")
-        if not wanted or re.search(r'[\s"\\<>]', wanted):
-            raise MailError(f"only drafts can be {action}, and {native} is not the id of a draft. Nothing was {action}.")
-        status, _ = imap.select(f'"{ImapDrafts.special_folder(listing, DRAFTS_FLAG, "Drafts")}"')
-        if status != "OK":
-            raise MailError(f"the SCCH mailbox did not open its Drafts folder, so nothing was {action}")
-        status, found = imap.uid("SEARCH", "HEADER", "Message-ID", f'"<{wanted}>"')
-        uids = (found[0] or b"").split() if status == "OK" and found else []
-        if not uids:
-            raise MailError(f"only drafts can be {action}, and no draft in Drafts has the id {native}. Nothing was {action}.")
-        return uids[-1]
-
-    @staticmethod
-    def move_to_trash(imap: imaplib.IMAP4, listing: list, uid: bytes) -> str | None:
-        """Moves the selected folder's mail with this UID to Deleted Items and returns the reason when that fails."""
-        status, detail = imap.uid("MOVE", uid, f'"{ImapDrafts.special_folder(listing, TRASH_FLAG, "Deleted Items")}"')
-        return None if status == "OK" else str(detail)
-
-    def save(self, args: dict, original=None, replaces: str | None = None) -> dict:
-        message = draft_message(args, self.token()[0], original)
-
-        def work(imap, listing):
-            earlier = self.find_draft(imap, listing, replaces, "replaced") if replaces else None
-            status, detail = imap.append(f'"{self.special_folder(listing, DRAFTS_FLAG, "Drafts")}"', "(\\Draft \\Seen)",
-                                         imaplib.Time2Internaldate(time.time()), message.as_bytes())
-            if status != "OK":
-                raise MailError(f"the SCCH mailbox refused the draft: {detail}. Nothing was saved or sent.")
-            saved = {"id": "scch:mid:" + message["Message-ID"].strip("<>"), "subject": message["Subject"],
-                     "to": message["To"], "cc": message.get("Cc", ""),
-                     "attachments": [part.get_filename() for part in message.iter_attachments()]}
-            if earlier is not None:
-                failure = self.move_to_trash(imap, listing, earlier)
-                if failure is None:
-                    saved["replaced"] = True
-                else:
-                    saved["replaceError"] = failure
-            return saved
-
-        return self.session(work)
-
-    def discard(self, native: str) -> dict:
-        def work(imap, listing):
-            failure = self.move_to_trash(imap, listing, self.find_draft(imap, listing, native, "discarded"))
-            if failure:
-                raise MailError(f"the SCCH mailbox did not move the draft to Deleted Items: {failure}")
-            return {}
-
-        return self.session(work)
+def sign_in_required(reason: str) -> SignInError:
+    return SignInError(f"{reason}, so this request was not authorized. {SIGN_IN} {ROUTES['scch']}")
 
 
-# The fields a search result needs, and those a single mail needs beside its MIME source.
 SUMMARY_FIELDS = "id,internetMessageId,parentFolderId,receivedDateTime,from,toRecipients,ccRecipients,subject"
-COPY_FIELDS = "id,changeKey,internetMessageId,parentFolderId,receivedDateTime,conversationId,categories,flag,isDraft,subject"
+CONTENT_FIELDS = "id,changeKey,internetMessageId,parentFolderId,receivedDateTime"
+DRAFT_GUARD_FIELDS = "id,isDraft,parentFolderId"
+DRAFT_FIELDS = "id,internetMessageId,subject,toRecipients,ccRecipients"
+CE_TIME_ZONE = "W. Europe Standard Time"
+ATTACHMENT_POST_LIMIT = 3 * 1024 * 1024
+ATTACHMENT_MAX_BYTES = 150 * 1024 * 1024
+ATTACHMENT_UPLOAD_CHUNK = 10 * 320 * 1024
 KQL_PLAIN = re.compile(r"[\w.@'-]+")
 
 
@@ -735,7 +577,7 @@ def kql(query: dict, since: datetime.datetime | None, until: datetime.datetime |
     """The search as one quoted KQL value, or None when it has no words, names or attachment filter.
     KQL compares whole days, so the day range is one day wider on each side and the caller applies
     the exact bounds."""
-    terms = [t for t in (kql_term(w) for w in (query.get("text") or "").split()) if t]
+    terms = [f"(subject:{t} OR body:{t})" for w in (query.get("text") or "").split() if (t := kql_term(w))]
     if sender := kql_term(query.get("from") or ""):
         terms.append(f"from:{sender}")
     if recipient := kql_term(query.get("to") or ""):
@@ -752,7 +594,7 @@ def kql(query: dict, since: datetime.datetime | None, until: datetime.datetime |
         terms.append(f"received>={first}")
     elif last:
         terms.append(f"received<={last}")
-    return '"' + " ".join(terms) + '"'
+    return '"' + " AND ".join(terms) + '"'
 
 
 def address_text(entries: list[dict] | None) -> str:
@@ -760,40 +602,144 @@ def address_text(entries: list[dict] | None) -> str:
                      for e in entries or [])
 
 
+def graph_id(value: str) -> str:
+    return urllib.parse.quote(value, safe="")
+
+
+def graph_query(path: str, **params) -> str:
+    return f"{path}?{urllib.parse.urlencode(params, quote_via=urllib.parse.quote)}"
+
+
+def graph_recipients(value: str) -> list[dict]:
+    return [{"emailAddress": {"name": name, "address": address} if name else {"address": address}}
+            for name, address in recipients(value)]
+
+
+def scch_message_id(message: dict) -> str:
+    if mid := (message.get("internetMessageId") or "").strip().strip("<>"):
+        return f"scch:mid:{mid}"
+    return f"scch:graph:{message['id']}"
+
+
+def prepend_reply_text(body: dict, text: str) -> dict:
+    content = body["content"]
+    if body["contentType"].lower() == "html":
+        prefix = "<div>" + "<br>".join(escape(line) for line in text.splitlines()) + "</div><br>"
+        opening = re.search(r"<body(?:\s[^>]*)?>", content, re.IGNORECASE)
+        place = opening.end() if opening else 0
+        content = content[:place] + prefix + content[place:]
+    else:
+        content = text + "\n\n" + content
+    return {"contentType": body["contentType"], "content": content}
+
+
+class GraphError(MailError):
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status = status
+
+
+if sys.platform == "win32":
+    class _SystemTime(ctypes.Structure):
+        _fields_ = [(name, wintypes.WORD) for name in
+                    ("year", "month", "weekday", "day", "hour", "minute", "second", "millisecond")]
+
+    class _DynamicTimeZone(ctypes.Structure):
+        _fields_ = [
+            ("bias", wintypes.LONG), ("standard_name", wintypes.WCHAR * 32),
+            ("standard_date", _SystemTime), ("standard_bias", wintypes.LONG),
+            ("daylight_name", wintypes.WCHAR * 32), ("daylight_date", _SystemTime),
+            ("daylight_bias", wintypes.LONG), ("key", wintypes.WCHAR * 128),
+            ("daylight_disabled", wintypes.BYTE),
+        ]
+
+    @cache
+    def _windows_central_europe():
+        api = ctypes.WinDLL("kernel32", use_last_error=True)
+        enumerate_zone = ctypes.WinDLL("advapi32").EnumDynamicTimeZoneInformation
+        enumerate_zone.argtypes = [wintypes.DWORD, ctypes.POINTER(_DynamicTimeZone)]
+        enumerate_zone.restype = wintypes.DWORD
+        zone = _DynamicTimeZone()
+        index = 0
+        while enumerate_zone(index, ctypes.byref(zone)) == 0:
+            if zone.key == CE_TIME_ZONE:
+                convert = api.SystemTimeToTzSpecificLocalTimeEx
+                convert.argtypes = [ctypes.POINTER(_DynamicTimeZone), ctypes.POINTER(_SystemTime),
+                                    ctypes.POINTER(_SystemTime)]
+                convert.restype = wintypes.BOOL
+                return convert, zone
+            index += 1
+        raise MailError(f"Windows could not find the {CE_TIME_ZONE} time zone for this flag")
+
+
+def central_europe_date(utc_value: datetime.datetime) -> datetime.date:
+    if sys.platform != "win32":
+        return utc_value.astimezone(ZoneInfo("Europe/Vienna")).date()
+    convert, zone = _windows_central_europe()
+    source = _SystemTime(utc_value.year, utc_value.month, 0, utc_value.day, utc_value.hour, utc_value.minute,
+                         utc_value.second, utc_value.microsecond // 1000)
+    target = _SystemTime()
+    if not convert(ctypes.byref(zone), ctypes.byref(source), ctypes.byref(target)):
+        raise MailError(f"Windows could not convert the flag date to {CE_TIME_ZONE}")
+    return datetime.date(target.year, target.month, target.day)
+
+
 class GraphBackend:
-    """The SCCH mailbox outside Windows, through Microsoft Graph with the server's own sign-in.
-    Drafts go over IMAP. The server only looks up messages and folders, reads MIME sources,
-    patches categories and flags, and moves mail within the mailbox."""
+    """The live SCCH mailbox through Microsoft Graph with the server's own sign-in."""
 
-    name = "scch"
-
-    def __init__(self, sign_in: SignIn | None = None, opener: Opener = open_url, drafts: ImapDrafts | None = None):
+    def __init__(self, sign_in: SignIn | None = None, opener: Opener = open_url):
         self.sign_in = sign_in or SignIn()
         self.opener = opener
-        self.drafts = drafts or ImapDrafts(self.sign_in)
         # The MIME source of the last mail fetched, by id and change key, so `save` after `read`
         # downloads the mail once and a changed mail is downloaded again.
         self.source: tuple[tuple[str, str], email.message.Message] | None = None
         # A mailbox's well-known folders keep their ids.
         self.well_known: dict[str, str] = {}
 
-    def request(self, method: str, path: str, body: dict | None = None) -> bytes:
-        _, access = self.sign_in.token(GRAPH_SCOPE)
-        url = path if path.startswith(GRAPH + "/") else GRAPH + path
-        request = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode("utf-8"))
-        request.add_header("Authorization", f"Bearer {access}")
-        request.add_header("Content-Type", "application/json")
-        try:
-            return self.opener(request)
-        except urllib.error.HTTPError as exc:
+    def transfer(self, request: urllib.request.Request, *, upload: bool = False) -> bytes:
+        # A session cannot wait indefinitely. Never retry a write with an unknown outcome.
+        max_delay = 30
+        for attempt in range(3):
             try:
+                return self.opener(request)
+            except urllib.error.HTTPError as exc:
                 with exc:
-                    detail = json.loads(exc.read())["error"]["message"]
-            except (ValueError, KeyError, TypeError):
-                detail = f"HTTP {exc.code}"
-            raise MailError(f"the SCCH mailbox refused the request: {detail}") from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise Unreachable(f"Microsoft Graph cannot be reached: {exc}") from None
+                    delay = (exc.headers.get("Retry-After") or "").strip()
+                    if exc.code == 429 and attempt < 2 and delay.isascii() and delay.isdecimal():
+                        seconds = int(delay)
+                        if seconds <= max_delay:
+                            max_delay -= seconds
+                            time.sleep(seconds)
+                            continue
+                    detail = f"HTTP {exc.code}"
+                    if not upload:
+                        try:
+                            detail = json.loads(exc.read())["error"]["message"]
+                        except (ValueError, KeyError, TypeError):
+                            pass
+                if not upload and exc.code == 401:
+                    self.sign_in.access = None
+                    raise sign_in_required("Microsoft Graph rejected the SCCH sign-in") from None
+                if exc.code >= 500 or exc.code == 429:
+                    raise Unreachable(f"Microsoft Graph could not complete the request: {detail}") from None
+                raise GraphError(exc.code, f"the SCCH mailbox refused the request: {detail}") from None
+            except (urllib.error.URLError, TimeoutError, OSError):
+                raise Unreachable("Microsoft Graph could not be reached or did not finish responding") from None
+
+    def request(self, method: str, path: str, body: dict | None = None) -> bytes:
+        if path.startswith("/") and not path.startswith("//"):
+            url = GRAPH + path
+        elif path.startswith(GRAPH + "/"):
+            url = path
+        else:
+            raise MailError("Microsoft Graph returned a page outside the mailbox service")
+        request = urllib.request.Request(url, method=method,
+                                         data=None if body is None else json.dumps(body).encode("utf-8"))
+        request.add_unredirected_header("Authorization", f"Bearer {self.sign_in.token()}")
+        request.add_header("Prefer", 'IdType="ImmutableId"')
+        if body is not None:
+            request.add_header("Content-Type", "application/json")
+        return self.transfer(request)
 
     def call(self, method: str, path: str, body: dict | None = None) -> dict:
         text = self.request(method, path, body)
@@ -814,8 +760,8 @@ class GraphBackend:
 
     def folders(self) -> dict[str, str]:
         """Every mail folder's path below the mailbox root, such as Inbox\\Projects\\ANITA, by id.
-        Sync Issues and its subfolders hold Outlook's own logs, so they are left out, as on Korolev."""
-        listed = {f["id"]: f for f in self.pages("/me/mailFolders/delta?$select=displayName,parentFolderId")}
+        Sync Issues and its subfolders hold Outlook's own logs, so they are left out."""
+        listed = {f["id"]: f for f in self.pages("/me/mailFolders/delta?$select=id,displayName,parentFolderId")}
         root, skipped = self.known("msgfolderroot"), self.known("syncissues")
         paths: dict[str, str | None] = {root: None}
 
@@ -841,19 +787,31 @@ class GraphBackend:
         return key, path
 
     def copies(self, native: str, fields: str) -> list[dict]:
-        """Every copy of the mail with this Message-ID, Deleted Items included."""
-        wanted = native.removeprefix("mid:")
-        if not wanted or re.search(r"[\s<>]", wanted):
-            raise MailError(f"{native} is not the id of an SCCH mail")
-        query = urllib.parse.urlencode({"$filter": "internetMessageId eq '<{}>'".format(wanted.replace("'", "''")),
-                                        "$select": fields}, quote_via=urllib.parse.quote)
-        return list(self.pages(f"/me/messages?{query}"))
+        """Find a specific Graph id or all copies of a message with the same Internet message ID."""
+        kind, _, wanted = native.partition(":")
+        if kind == "mid" and wanted and not re.search(r"[\s<>]", wanted):
+            mid = wanted.replace("'", "''")
+            return list(self.pages(graph_query("/me/messages", **{"$filter": f"internetMessageId eq '<{mid}>'",
+                                                                 "$select": fields})))
+        if kind == "graph" and wanted and wanted not in (".", "..") and not any(c.isspace() for c in wanted):
+            try:
+                return [self.get_message(wanted, fields)]
+            except GraphError as exc:
+                if exc.status == 404:
+                    return []
+                raise
+        raise MailError(f"{native} is not a current SCCH mail id. Search for the mail again.")
 
-    def copy(self, native: str) -> dict:
-        """The copy to read: one outside Deleted Items when there is one."""
-        copies = self.copies(native, COPY_FIELDS)
+    def get_message(self, key: str, fields: str) -> dict:
+        return self.call("GET", graph_query(f"/me/messages/{graph_id(key)}", **{"$select": fields}))
+
+    def copy(self, native: str, fields: str) -> dict:
+        """Prefer the copy outside Deleted Items when there is one."""
+        copies = self.copies(native, fields)
         if not copies:
             raise MailError(f"no SCCH mail has the id scch:{native}")
+        if len(copies) == 1:
+            return copies[0]
         deleted = self.known("deleteditems")
         return min(copies, key=lambda m: m["parentFolderId"] == deleted)
 
@@ -868,7 +826,7 @@ class GraphBackend:
     def summary(message: dict, paths: dict[str, str]) -> dict:
         sender = (message.get("from") or {}).get("emailAddress") or {}
         return {
-            "id": "scch:mid:" + message["internetMessageId"].strip("<>"),
+            "id": scch_message_id(message),
             "folder": paths.get(message["parentFolderId"], ""),
             "date": message["receivedDateTime"],
             "from": sender.get("name") or sender.get("address") or "",
@@ -883,7 +841,7 @@ class GraphBackend:
         body, attachments = message_text(source)
         sender = email.utils.parseaddr(header(source, "From"))
         return {
-            "id": "scch:mid:" + message["internetMessageId"].strip("<>"),
+            "id": scch_message_id(message),
             "folder": paths.get(message["parentFolderId"], ""),
             "date": message["receivedDateTime"],
             "from": sender[0] or sender[1],
@@ -906,8 +864,9 @@ class GraphBackend:
                       for key, path in paths.items() if folder_matches(path, query["folder"])]
         else:
             scopes = ["/me/messages"]
-        params = {"$select": SUMMARY_FIELDS, "$top": str(min(limit, 100))}
-        if search := kql(query, since, until):
+        search = kql(query, since, until)
+        params = {"$select": SUMMARY_FIELDS, "$top": "100" if search else str(min(limit, 100))}
+        if search:
             params["$search"] = search
         else:
             # $search takes no $filter or $orderby, so a search by date alone filters instead.
@@ -916,65 +875,183 @@ class GraphBackend:
                      ([f"receivedDateTime lt {utc(query['until'])}"] if until else [])
             if bounds:
                 params["$filter"] = " and ".join(bounds)
-        found = []
-        for scope in scopes:
-            taken = 0
-            for message in self.pages(f"{scope}?{urllib.parse.urlencode(params, quote_via=urllib.parse.quote)}"):
-                when = moment({"date": message["receivedDateTime"]})
-                if (since and when < since) or (until and when >= until) or message["parentFolderId"] not in paths:
-                    continue
-                found.append(self.summary(message, paths))
-                taken += 1
-                if taken >= limit:
-                    break
-        found.sort(key=moment, reverse=True)
-        return found[:limit]
+
+        def candidates():
+            for scope in scopes:
+                taken = 0
+                for message in self.pages(graph_query(scope, **params)):
+                    when = moment({"date": message["receivedDateTime"]})
+                    if (since and when < since) or (until and when >= until) or message["parentFolderId"] not in paths:
+                        continue
+                    yield when, message
+                    taken += 1
+                    # KQL pages are ordered by sent time, not the received time we show.
+                    if not search and taken == limit:
+                        break
+
+        return [self.summary(message, paths) for _, message in nlargest(limit, candidates(), key=lambda item: item[0])]
 
     def read(self, native: str) -> dict:
-        message = self.copy(native)
+        message = self.copy(native, f"{CONTENT_FIELDS},categories,flag")
         found = self.mail(message, self.folders())
         found.update(categories=message.get("categories") or [], flag=self.flag_text(message.get("flag")),
-                     internetId=message["internetMessageId"])
+                     internetId=message.get("internetMessageId") or "")
         return found
 
     def thread(self, native: str) -> list[dict]:
         """Every mail of the conversation once, preferring a copy outside Deleted Items."""
-        conversation = self.copy(native)["conversationId"]
+        conversation = self.copy(native, "id,parentFolderId,conversationId")["conversationId"].replace("'", "''")
         paths, deleted = self.folders(), self.known("deleteditems")
-        query = urllib.parse.urlencode({"$filter": "conversationId eq '{}'".format(conversation.replace("'", "''")),
-                                        "$select": COPY_FIELDS}, quote_via=urllib.parse.quote)
+        query = graph_query("/me/messages", **{"$filter": f"conversationId eq '{conversation}'", "$select": CONTENT_FIELDS})
         members: dict[str, dict] = {}
-        for message in self.pages(f"/me/messages?{query}"):
+        for message in self.pages(query):
             if message["parentFolderId"] not in paths:
                 continue
-            kept = members.get(message["internetMessageId"])
+            key = scch_message_id(message)
+            kept = members.get(key)
             if kept is None or (kept["parentFolderId"] == deleted and message["parentFolderId"] != deleted):
-                members[message["internetMessageId"]] = message
+                members[key] = message
         return sorted((self.mail(m, paths) for m in members.values()), key=moment)
 
     def save(self, native: str, items: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
-        parts = message_text(self.source_of(self.copy(native)))[1]
+        parts = message_text(self.source_of(self.copy(native, "id,parentFolderId,changeKey")))[1]
+        missing = []
         for attachment, path in items:
-            write_new(path, parts[attachment["ref"]]["part"].get_payload(decode=True) or b"")
-        return []
+            part = parts[attachment["ref"]]["part"]
+            payload = attachment_bytes(part)
+            if payload is None:
+                missing.append((attachment, "the mailbox holds no attachment content"))
+            else:
+                write_new(path, payload)
+        return missing
+
+    def draft_in_drafts(self, native: str, action: str) -> dict:
+        folder = self.known("drafts")
+        drafts = [m for m in self.copies(native, DRAFT_GUARD_FIELDS)
+                  if m.get("isDraft") and m["parentFolderId"] == folder]
+        if len(drafts) != 1:
+            detail = "more than one draft has that id" if drafts else "no unsent mail in Drafts has that id"
+            raise MailError(f"only drafts can be {action}, and {detail}: scch:{native}")
+        return drafts[0]
+
+    def move_draft(self, draft: dict) -> None:
+        folder, key = graph_id(draft["parentFolderId"]), graph_id(draft["id"])
+        self.call("POST", f"/me/mailFolders/{folder}/messages/{key}/move", {"destinationId": "deleteditems"})
+
+    def discard(self, native: str) -> None:
+        self.move_draft(self.draft_in_drafts(native, "discarded"))
+
+    def attach(self, key: str, name: str, handle, size: int) -> None:
+        collection = f"/me/messages/{graph_id(key)}/attachments"
+        content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        if size < ATTACHMENT_POST_LIMIT:
+            data = handle.read(size + 1)
+            if len(data) != size:
+                raise MailError("the file changed before it could be attached")
+            contents = base64.b64encode(data).decode("ascii")
+            self.call("POST", collection, {"@odata.type": "#microsoft.graph.fileAttachment",
+                                          "name": name, "contentType": content_type, "contentBytes": contents})
+            return
+        session = self.call("POST", collection + "/createUploadSession", {"AttachmentItem": {
+            "attachmentType": "file", "name": name, "size": size, "contentType": content_type}})
+        url = session["uploadUrl"]
+        upload = urllib.parse.urlsplit(url)
+        if upload.scheme != "https" or upload.netloc != "outlook.office.com":
+            raise MailError("Microsoft Graph returned an attachment upload outside Outlook")
+        for start in range(0, size, ATTACHMENT_UPLOAD_CHUNK):
+            length = min(ATTACHMENT_UPLOAD_CHUNK, size - start)
+            chunk = handle.read(length)
+            if len(chunk) != length:
+                raise MailError("the file changed while it was being uploaded")
+            request = urllib.request.Request(url, data=chunk, method="PUT", headers={
+                "Content-Type": "application/octet-stream", "Content-Length": str(length),
+                "Content-Range": f"bytes {start}-{start + length - 1}/{size}"})
+            response = self.transfer(request, upload=True)
+            end = start + length
+            if end < size:
+                ranges = json.loads(response or b"{}").get("nextExpectedRanges", [])
+                if not ranges or ranges[0].split("-", 1)[0] != str(end):
+                    raise MailError("Outlook did not confirm the uploaded range")
+            elif response and json.loads(response).get("nextExpectedRanges"):
+                raise MailError("Outlook did not finish the attachment upload")
 
     def draft(self, args: dict) -> dict:
-        original = None
-        given = args.get("replyTo") or args.get("forward")
-        if given:
-            backend, native = split_id(given)
-            if backend != self.name:
-                raise MailError("a reply or forward in SCCH Drafts needs the id of an SCCH mail")
-            original = self.source_of(self.copy(native))
-        replaces = None
-        if args.get("replaces"):
-            backend, replaces = split_id(args["replaces"])
-            if backend != self.name:
-                raise MailError("only SCCH drafts can be replaced")
-        return self.drafts.save(args, original, replaces)
+        original = args.get("replyTo") or args.get("forward")
+        replaces = args.get("replaces")
+        earlier = self.draft_in_drafts(split_id(replaces)[1], "replaced") if replaces else None
+        fields = {}
+        for arg, target in (("to", "toRecipients"), ("cc", "ccRecipients")):
+            if args.get(arg):
+                fields[target] = graph_recipients(args[arg])
+                if not fields[target]:
+                    raise MailError(f"the draft needs a valid address in {arg}, so nothing was saved")
+        if args.get("subject"):
+            fields["subject"] = args["subject"]
 
-    def discard(self, native: str) -> dict:
-        return self.drafts.discard(native)
+        with ExitStack() as stack:
+            files = []
+            for raw in args["attachments"]:
+                path = Path(raw)
+                try:
+                    handle = stack.enter_context(path.open("rb"))
+                    size = os.fstat(handle.fileno()).st_size
+                except OSError:
+                    raise MailError(f"no readable file at {path}, so nothing was saved") from None
+                if size > ATTACHMENT_MAX_BYTES:
+                    raise MailError(f"{path.name} exceeds Graph's 150 MB attachment limit, so nothing was saved")
+                files.append((path.name, handle, size))
+
+            if original:
+                message = self.copy(split_id(original)[1], "id,parentFolderId")
+                if args.get("forward"):
+                    action, initial = "createForward", {"toRecipients": fields.pop("toRecipients")}
+                else:
+                    action, initial = ("createReplyAll" if args.get("replyAll") else "createReply"), None
+                endpoint = f"/me/messages/{graph_id(message['id'])}/{action}"
+            else:
+                endpoint, initial = "/me/messages", {**fields, "body": {"contentType": "text", "content": args.get("body") or ""}}
+            try:
+                created = self.call("POST", endpoint, initial)
+            except Unreachable as exc:
+                raise MailError(f"could not confirm whether SCCH saved the draft: {exc}. "
+                                f"Check Drafts before trying again. {ROUTES['scch']}") from None
+
+            key = created["id"]
+            try:
+                if original:
+                    if text := args.get("body"):
+                        quoted = created.get("body") or self.get_message(key, "body")["body"]
+                        fields["body"] = prepend_reply_text(quoted, text)
+                    if fields:
+                        self.call("PATCH", f"/me/messages/{graph_id(key)}", fields)
+                for name, handle, size in files:
+                    try:
+                        self.attach(key, name, handle, size)
+                    except (MailError, Unreachable, OSError) as exc:
+                        detail = "the local file could not be read" if isinstance(exc, OSError) else str(exc)
+                        raise MailError(f"could not attach {name}: {detail}") from None
+                stored = self.get_message(key, DRAFT_FIELDS)
+                attachments = [a["name"] for a in self.pages(f"/me/messages/{graph_id(key)}/attachments?$select=name")]
+            except (MailError, Unreachable) as exc:
+                ident = f"scch:graph:{key}"
+                try:
+                    self.discard(f"graph:{key}")
+                except (MailError, Unreachable) as cleanup:
+                    raise MailError(f"the draft could not be completed: {exc}. Check Drafts for {ident}. "
+                                    f"Moving the incomplete draft could not be confirmed: {cleanup}. Nothing was sent.") from None
+                raise MailError(f"the draft could not be completed: {exc}. "
+                                "The incomplete draft was moved to Deleted Items. Nothing was sent.") from None
+
+        saved = {"id": scch_message_id(stored), "subject": stored.get("subject") or "",
+                 "to": address_text(stored.get("toRecipients")), "cc": address_text(stored.get("ccRecipients")),
+                 "attachments": attachments}
+        if earlier is not None:
+            try:
+                self.discard(f"graph:{earlier['id']}")
+                saved["replaced"] = True
+            except (MailError, Unreachable) as exc:
+                saved["replaceError"] = str(exc)
+        return saved
 
     @staticmethod
     def flag_text(flag: dict | None) -> str:
@@ -987,17 +1064,18 @@ class GraphBackend:
         # Graph can return UTC even when the flag was set at midnight in Central Europe.
         if due.get("timeZone") == "UTC":
             utc_due = datetime.datetime.fromisoformat(value).replace(tzinfo=datetime.timezone.utc)
-            return f"due {utc_due.astimezone(ZoneInfo('Europe/Vienna')).date()}"
+            return f"due {central_europe_date(utc_due)}"
         return f"due {value[:10]}"
 
     def file(self, native: str, parts: list[str] | None, add: list[str], remove: list[str],
              due: str | None, unflag: bool) -> dict:
         deleted = self.known("deleteditems")
-        copies = [m for m in self.copies(native, "categories,flag,isDraft,parentFolderId,id,subject")
+        copies = [m for m in self.copies(native, "id,internetMessageId,parentFolderId,isDraft,subject,categories,flag")
                   if m["parentFolderId"] != deleted]
         if not copies:
             raise MailError(f"only SCCH mail outside Drafts can be filed, and none has the id scch:{native}, so nothing was changed")
-        if any(m.get("isDraft") for m in copies):
+        drafts = self.known("drafts")
+        if any(m.get("isDraft") or m["parentFolderId"] == drafts for m in copies):
             raise MailError("only SCCH mail outside Drafts can be filed, so nothing was changed")
         paths = self.folders()
         if len(copies) > 1:
@@ -1010,7 +1088,7 @@ class GraphBackend:
         categories = merged_categories(current, add, remove) if add or remove else current
         patch = {"categories": categories} if categories != current else {}
         if due is not None:
-            when = {"dateTime": f"{due}T00:00:00", "timeZone": "W. Europe Standard Time"}
+            when = {"dateTime": f"{due}T00:00:00", "timeZone": CE_TIME_ZONE}
             patch["flag"] = {"flagStatus": "flagged", "startDateTime": when, "dueDateTime": when}
         elif unflag:
             patch["flag"] = {"flagStatus": "notFlagged"}
@@ -1025,7 +1103,7 @@ class GraphBackend:
                 outcome = "the mail was not moved" if isinstance(exc, MailError) else "the move could not be confirmed"
                 raise MailError(f"categories: {', '.join(categories) or 'none'}\nflag: {flag}\n{outcome}: {exc}") from None
         folder = destination[1] if destination else paths.get(message["parentFolderId"], "")
-        return {"id": f"scch:mid:{native.removeprefix('mid:')}", "subject": message.get("subject", ""),
+        return {"id": scch_message_id(message), "subject": message.get("subject", ""),
                 "folder": folder, "categories": categories, "flag": flag}
 
 
@@ -1383,7 +1461,7 @@ def attribute(value: str) -> str:
 
 
 def moment(mail: dict) -> datetime.datetime:
-    """Outlook gives local times without a zone and Fastmail gives UTC, so compare them in UTC."""
+    """Date-only inputs and timestamps without offsets use the host's local time."""
     try:
         value = datetime.datetime.fromisoformat(mail.get("date", "").replace("Z", "+00:00"))
     except ValueError:
@@ -1450,15 +1528,16 @@ TRASH_PLACE = {"scch": "Deleted Items", "fastmail": "Trash"}
 TOOLS = [
     {
         "name": "search",
-        "description": ("Search SCCH mail (every folder of the Outlook mailbox, sent mail included) and private mail "
-                        "(Fastmail, with the Gmail and AAU accounts it holds), newest first. On the Mac, a word matches "
-                        "words that start with it. " + EXTERNAL_NOTE),
+        "description": ("Search SCCH mail and private Fastmail mail, including the Gmail and AAU archives, newest first. "
+                        "SCCH search includes filed and sent mail and matches words and word prefixes, not the middle "
+                        "of a word. When one mailbox is unavailable, the result includes matches from the other "
+                        "and explains what's missing. " + EXTERNAL_NOTE),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "text": {"type": "string", "description": "words in the subject or body, all of which must match"},
-                "from": {"type": "string", "description": "part of the sender's name or address"},
-                "to": {"type": "string", "description": "part of a recipient's name or address"},
+                "from": {"type": "string", "description": "sender name, email address or search term"},
+                "to": {"type": "string", "description": "To or Cc recipient name, email address or search term"},
                 "since": {"type": "string", "description": "ISO date or date-time, inclusive"},
                 "until": {"type": "string", "description": "ISO date or date-time, exclusive"},
                 "folder": {"type": "string", "description": "part of the folder path, such as Projects\\ANITA"},
@@ -1503,17 +1582,17 @@ TOOLS = [
         "description": ("Save a new mail, a reply or a forward as a draft for the person to review and send, and return "
                         "its id. A reply or forward goes to the Drafts folder of the original's mailbox, SCCH or "
                         "Fastmail, and a new mail to the SCCH mailbox unless mailbox names fastmail. A forward carries "
-                        "the original's attachments. To revise a draft, pass its id as replaces: the new draft takes "
-                        "its place, and edits made to the earlier draft are lost. Nothing is ever sent."),
+                        "the original's attachments. To revise a draft, pass its id as replaces. This saves the new draft "
+                        "first, then moves the earlier one to Deleted Items or Trash. Nothing is ever sent."),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "body": {"type": "string", "description": "plain text, added above the quoted original in a reply or forward"},
                 "replyTo": {"type": "string", "description": "id of the mail to reply to"},
                 "replyAll": {"type": "boolean"},
-                "forward": {"type": "string", "description": "id of the mail to forward; needs to"},
+                "forward": {"type": "string", "description": "id of the mail to forward. Supply recipients in to"},
                 "mailbox": {"type": "string", "enum": ["scch", "fastmail"], "description": "where a new mail goes, default scch"},
-                "to": {"type": "string", "description": "recipients, separated by semicolons; replaces a reply's"},
+                "to": {"type": "string", "description": "recipients separated by semicolons. Omit for a reply to use its default recipients"},
                 "cc": {"type": "string"},
                 "subject": {"type": "string", "description": "required for a new mail"},
                 "attachments": {"type": "array", "items": {"type": "string"}, "description": "paths of local files to attach"},
@@ -1646,8 +1725,12 @@ class Server:
         if saved.get("replaced"):
             lines.append(f"Replaced {args['replaces']}, which is now in {TRASH_PLACE[target]}.")
         elif saved.get("replaceError"):
-            lines.append(f"The earlier draft {args['replaces']} is still in {DRAFT_PLACE[target]}, because moving it "
-                         f"failed: {saved['replaceError']}. Discard it with discard.")
+            if target == "scch":
+                lines.append(f"The new draft is saved. Moving the earlier draft {args['replaces']} to Deleted Items "
+                             f"could not be confirmed: {saved['replaceError']}")
+            else:
+                lines.append(f"The earlier draft {args['replaces']} is still in {DRAFT_PLACE[target]}, because moving it "
+                             f"failed: {saved['replaceError']}. Discard it with discard.")
         lines.append("Nothing was sent.")
         return "\n".join(lines), False
 
@@ -1739,6 +1822,10 @@ class Server:
             backend = split_id(args.get("id") or args.get("replyTo") or args.get("forward")
                                or f"{args.get('mailbox') or 'scch'}:x")[0]
             text, failed = unreachable(backend, exc), True
+        except SignInError as exc:
+            text, failed = str(exc), True
+            if name in ("draft", "discard", "file"):
+                text += " Nothing was saved or changed."
         except MailError as exc:
             text, failed = str(exc), True
         return {"content": [{"type": "text", "text": text}], "isError": failed}
@@ -1814,8 +1901,7 @@ def main() -> int:
             return 1
         return 0
     config = load_config()
-    scch = OutlookBackend(config) if sys.platform == "win32" else GraphBackend()
-    serve(Server({"scch": scch, "fastmail": FastmailBackend(config)}))
+    serve(Server({"scch": GraphBackend(), "fastmail": FastmailBackend(config)}))
     return 0
 
 

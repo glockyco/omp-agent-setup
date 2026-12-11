@@ -25,4 +25,4 @@ None.
 
 - `plugin/mail/server.py`, the removed `plugin/mail/outlook.ps1`, the mail tests, the release payload checks, the README and the tool descriptions.
 - The server still uses Thunderbird's public client ID. If SCCH IT blocks it, both hosts lose agent access to SCCH mail at once. Today Korolev can still use classic Outlook. Use Outlook on the web manually in that case. A separate app registration needs SCCH admin approval.
-- Task 2.5 of the Mac branch `feat/revise-agent-instructions` also changes the mail tool descriptions in `plugin/mail/server.py`. Land that edit first and build on it so the descriptions cover both changes.
+- Task 2.5 of the Mac branch `feat/revise-agent-instructions` also changes the mail tool descriptions in `plugin/mail/server.py`. Whichever change lands second reconciles the overlapping descriptions.
