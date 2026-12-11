@@ -39,6 +39,7 @@ import sys
 import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from functools import cache
 from heapq import nlargest
@@ -528,24 +529,31 @@ class SignIn:
     def __init__(self, store=None, opener: Opener = open_url):
         self.store = store if store is not None else credential_store()
         self.opener = opener
-        self.access: tuple[str, float] | None = None
+        self._access: tuple[str, float] | None = None
+        self._lock = threading.Lock()
 
     def token(self) -> str:
-        if self.access and self.access[1] > time.monotonic():
-            return self.access[0]
-        saved = self.store.load()
-        if not saved:
-            raise sign_in_required("no sign-in for the SCCH mailbox is stored")
-        answer = post_form(f"{AUTHORITY}/token", {
-            "client_id": CLIENT_ID, "grant_type": "refresh_token",
-            "refresh_token": saved["refreshToken"], "scope": GRAPH_SCOPE}, self.opener)
-        access = graph_token(answer)
-        if not access:
-            raise sign_in_required(f"the SCCH sign-in is no longer valid ({oauth_reason(answer)})")
-        if answer.get("refresh_token"):
-            self.store.save({**saved, "refreshToken": answer["refresh_token"]})
-        self.access = access, time.monotonic() + int(answer.get("expires_in", 3600)) - 60
-        return access
+        with self._lock:
+            if self._access and self._access[1] > time.monotonic():
+                return self._access[0]
+            saved = self.store.load()
+            if not saved:
+                raise sign_in_required("no sign-in for the SCCH mailbox is stored")
+            answer = post_form(f"{AUTHORITY}/token", {
+                "client_id": CLIENT_ID, "grant_type": "refresh_token",
+                "refresh_token": saved["refreshToken"], "scope": GRAPH_SCOPE}, self.opener)
+            access = graph_token(answer)
+            if not access:
+                raise sign_in_required(f"the SCCH sign-in is no longer valid ({oauth_reason(answer)})")
+            if answer.get("refresh_token"):
+                self.store.save({**saved, "refreshToken": answer["refresh_token"]})
+            self._access = access, time.monotonic() + int(answer.get("expires_in", 3600)) - 60
+            return access
+
+    def reject(self, access: str) -> None:
+        with self._lock:
+            if self._access and self._access[0] == access:
+                self._access = None
 
 
 def sign_in_required(reason: str) -> SignInError:
@@ -739,7 +747,8 @@ class GraphBackend:
         if not allowed:
             raise MailError("the mail server blocked a request outside its allowed SCCH mail operations")
         if not upload:
-            request.add_unredirected_header("Authorization", f"Bearer {self.sign_in.token()}")
+            access = self.sign_in.token()
+            request.add_unredirected_header("Authorization", f"Bearer {access}")
             request.add_header("Prefer", 'IdType="ImmutableId"')
         # A session cannot wait indefinitely. Never retry a write with an unknown outcome.
         max_delay = 30
@@ -762,7 +771,7 @@ class GraphBackend:
                         except (ValueError, KeyError, TypeError):
                             pass
                 if not upload and exc.code == 401:
-                    self.sign_in.access = None
+                    self.sign_in.reject(access)
                     raise sign_in_required("Microsoft Graph rejected the SCCH sign-in") from None
                 if exc.code >= 500 or exc.code == 429:
                     raise Unreachable(f"Microsoft Graph could not complete the request: {detail}") from None
@@ -902,12 +911,6 @@ class GraphBackend:
         until = moment({"date": query["until"]}) if query.get("until") else None
         paths = self.folders()
         search, folder = kql(query, since, until), query.get("folder")
-        if search or folder:
-            # A folder-scoped search finds Deleted Items that mailbox-wide $search omits.
-            scopes = (f"/me/mailFolders/{graph_id(key)}/messages"
-                      for key, path in paths.items() if not folder or folder_matches(path, folder))
-        else:
-            scopes = ("/me/messages",)
         params = {"$select": SUMMARY_FIELDS, "$top": "100" if search else str(min(limit, 100))}
         if search:
             params["$search"] = search
@@ -922,9 +925,10 @@ class GraphBackend:
         criteria = urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
         deleted = self.known("deleteditems")
         matches = {}
-        for scope in scopes:
+
+        def collect(messages):
             scoped_ids = set() if not search else None
-            for message in self.pages(f"{scope}?{criteria}"):
+            for message in messages:
                 when = moment({"date": message["receivedDateTime"]})
                 parent = message["parentFolderId"]
                 if (since and when < since) or (until and when >= until) or parent not in paths:
@@ -939,6 +943,19 @@ class GraphBackend:
                     scoped_ids.add(ident)
                     if len(scoped_ids) == limit:
                         break
+
+        if folder:
+            for key, path in paths.items():
+                if folder_matches(path, folder):
+                    collect(self.pages(f"/me/mailFolders/{graph_id(key)}/messages?{criteria}"))
+        elif search:
+            # Mailbox-wide $search skips Deleted Items. Search that folder alongside it.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                deleted_matches = pool.submit(lambda: list(self.pages(f"/me/mailFolders/deleteditems/messages?{criteria}")))
+                collect(self.pages(f"/me/messages?{criteria}"))
+                collect(deleted_matches.result())
+        else:
+            collect(self.pages(f"/me/messages?{criteria}"))
 
         return [self.summary(message, paths) for _, message in nlargest(limit, matches.values(), key=lambda item: item[0])]
 

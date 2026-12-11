@@ -573,7 +573,8 @@ class FakeGraph:
         if method == "GET" and path == "/me/messages":
             scope = [m for m in self.messages if m["parentFolderId"] != "deleted"] if "$search" in query else self.messages
         elif method == "GET" and parts[:3] == ["", "me", "mailFolders"] and parts[4:] == ["messages"]:
-            scope = [m for m in self.messages if m["parentFolderId"] == parts[3]]
+            folder_id = self.WELL_KNOWN.get(parts[3], parts[3])
+            scope = [m for m in self.messages if m["parentFolderId"] == folder_id]
         if scope is not None:
             if "$search" in query:
                 self.searches.append(query["$search"])
@@ -719,7 +720,19 @@ class GraphReading(unittest.TestCase):
             graph_message("deleted-only@x", "deleted", "2026-12-01T10:00:00Z"),
             graph_message("older@x", "drafts", "2026-11-30T10:00:00Z"),
         ], page=1)
-        server = graph_server(graph)
+        started = threading.Barrier(2)
+        searches = []
+
+        def opener(request):
+            url = urllib.parse.urlsplit(request.full_url)
+            params = urllib.parse.parse_qs(url.query)
+            if "$search" in params and "$skiptoken" not in params:
+                searches.append(url.path)
+                if url.path in ("/v1.0/me/messages", "/v1.0/me/mailFolders/deleteditems/messages"):
+                    started.wait(timeout=2)
+            return graph(request)
+
+        server = graph_server(opener)
         query = {"text": "Teamseite", "limit": 2}
         text, failed = call(server, "search", query)
         self.assertFalse(failed, text)
@@ -727,6 +740,7 @@ class GraphReading(unittest.TestCase):
             ["scch:mid:copy@x", "2026-12-04T10:00:00Z", "Inbox\\Projects\\ANITA"],
             ["scch:mid:deleted-only@x", "2026-12-01T10:00:00Z", "Deleted Items"],
         ])
+        self.assertCountEqual(searches, ["/v1.0/me/messages", "/v1.0/me/mailFolders/deleteditems/messages"])
         text, failed = call(server, "search", {**query, "folder": "Deleted Items"})
         self.assertFalse(failed, text)
         self.assertIn("scch:mid:copy@x | 2026-12-05T10:00:00Z | Deleted Items", text)
