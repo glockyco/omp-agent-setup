@@ -6,6 +6,8 @@ import { promisify } from "node:util";
 import type { ExtensionAPI, ToolCallEvent, ToolResultEvent } from "@oh-my-pi/pi-coding-agent";
 
 const SKILL = "skill://notes";
+// Workbench's tool actions that write notes. Link and item only read the vault and the session link.
+const WORKBENCH_WRITES: Record<string, true> = { step: true, wait: true, log: true };
 const DARWIN_OBSIDIAN = "/Applications/Obsidian.app/Contents/MacOS/obsidian";
 const runFile = promisify(execFile);
 
@@ -228,6 +230,17 @@ export default function notesVaultEditGate(pi: ExtensionAPI, options: GateOption
 			invalidatedBy.delete(agent);
 		}
 	});
+	function refusal(agent: string) {
+		const resetReason = invalidatedBy.get(agent);
+		const context = resetReason
+			? `Your earlier read no longer counts after ${resetReason}.`
+			: "You have not completed a successful read in this context.";
+		return {
+			block: true,
+			reason: `${context} Read ${SKILL} before changing notes with edit, write or Workbench's step, wait or log.`,
+		};
+	}
+
 	pi.on("tool_call", (event, ctx) => {
 		const agent = ctx.agent?.id ?? "";
 		if (opened.has(agent)) return;
@@ -235,19 +248,17 @@ export default function notesVaultEditGate(pi: ExtensionAPI, options: GateOption
 			pending.set(event.toolCallId, agent);
 			return;
 		}
+		if (event.toolName === "workbench") {
+			const action = event.input.action;
+			return typeof action === "string" && Object.hasOwn(WORKBENCH_WRITES, action)
+				? refusal(agent)
+				: undefined;
+		}
 		if (event.toolName !== "write" && event.toolName !== "edit") return;
 		return checkTargets(event, ctx.cwd, agent);
 	});
 
 	async function checkTargets(event: ToolCallEvent, cwd: string, agent: string) {
-		function refusal() {
-			const resetReason = invalidatedBy.get(agent);
-			const context = resetReason
-				? `Your earlier read no longer counts after ${resetReason}.`
-				: "You have not completed a successful read in this context.";
-			return { block: true, reason: `${context} Read ${SKILL} before using edit or write in notes.` };
-		}
-
 		const targets = new Set<string>();
 		if (typeof event.input.path === "string") targets.add(unwrap(event.input.path));
 		if (event.toolName === "edit") {
@@ -273,7 +284,7 @@ export default function notesVaultEditGate(pi: ExtensionAPI, options: GateOption
 				} catch {
 					continue;
 				}
-				if (vault === "notes") return refusal();
+				if (vault === "notes") return refusal(agent);
 				if (vault === "_" || (vault === "" && target[uri[0].length] === "/")) wantsActive = true;
 				continue;
 			}
@@ -281,9 +292,9 @@ export default function notesVaultEditGate(pi: ExtensionAPI, options: GateOption
 			findRoot();
 			if (!root) continue;
 			const path = resolve(cwd, /^(~[/\\]|~$)/.test(target) ? join(home, target.slice(1)) : target);
-			if (contains(root, path)) return refusal();
+			if (contains(root, path)) return refusal(agent);
 			const realPath = canonical(path);
-			if (realRoot && realPath && contains(realRoot, realPath)) return refusal();
+			if (realRoot && realPath && contains(realRoot, realPath)) return refusal(agent);
 		}
 		if (!wantsActive) return;
 		findRoot();
@@ -292,7 +303,7 @@ export default function notesVaultEditGate(pi: ExtensionAPI, options: GateOption
 			const active = await activeVault();
 			if (!active || !isAbsolute(active)) return;
 			const realActive = canonical(active);
-			if (realActive && sameName(realActive, realRoot)) return refusal();
+			if (realActive && sameName(realActive, realRoot)) return refusal(agent);
 		} catch {
 			// Leave an unresolved vault alias to the built-in tool.
 		}

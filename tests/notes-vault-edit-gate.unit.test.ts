@@ -284,3 +284,45 @@ describe("structured notes targets", () => {
 		expect(await gate.call("write", { path, content: `*** Add File: ${named}` })).toBeUndefined();
 	});
 });
+
+describe("workbench note writes", () => {
+	const wait = { action: "wait", text: "Review the draft", whom: "Jane", followUpDate: "tomorrow" };
+
+	test.each([
+		["step", { action: "step", text: "Send the draft" }],
+		["wait", wait],
+		["log", { action: "log", text: "today 09:30-10:00 Review" }],
+	])("refuses %s until the skill read and allows it afterward", async (_action, input) => {
+		const gate = bind();
+		expect(await gate.call("workbench", input)).toEqual(refusal);
+		gate.call("read", { path: skill });
+		gate.result();
+		expect(await gate.call("workbench", input)).toBeUndefined();
+	});
+
+	test.each([
+		["link", { action: "link", item: "omp-agent-setup" }],
+		["item", { action: "item" }],
+	])("lets %s through before the skill read", async (_action, input) => {
+		const gate = bind();
+		expect(await gate.call("workbench", input)).toBeUndefined();
+	});
+
+	test.each([
+		["session_compact", "compaction"],
+		["session_switch", "session switch"],
+	])("needs a new skill read after %s", async (reset, reason) => {
+		const gate = bind();
+		gate.call("read", { path: skill });
+		gate.result();
+		expect(await gate.call("workbench", wait)).toBeUndefined();
+		gate.reset(reset);
+		expect(await gate.call("workbench", wait)).toEqual({
+			block: true,
+			reason: expect.stringContaining(`earlier read no longer counts after ${reason}`),
+		});
+		gate.call("read", { path: skill });
+		gate.result();
+		expect(await gate.call("workbench", wait)).toBeUndefined();
+	});
+});
