@@ -802,7 +802,7 @@ function bwFailure(
 		return new VaultError(
 			`${prefix}\n${
 				vault === "scch"
-					? "The SCCH vault is reachable only on the SCCH network or FortiClient VPN. Connect, then retry this vault call, or use the private vault for personal and university accounts."
+					? "The SCCH vault is reachable only on the SCCH network or its FortiClient VPN, and skill://tern says which host has the VPN. Retry this vault call from a host that reaches it, or use the private vault for personal and university accounts."
 					: `The ${vault} vault server could not be reached. Check the network connection and the server URL, then retry this vault call.`
 			}`,
 		);
