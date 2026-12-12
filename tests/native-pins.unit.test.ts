@@ -14,7 +14,13 @@ const renovate = JSON.parse(readFileSync(join(repository, "renovate.json"), "utf
 	customManagers: Manager[];
 	nix: { enabled: boolean };
 	automerge?: boolean;
-	packageRules: { matchPackageNames?: string[]; groupName?: string; enabled?: boolean }[];
+	packageRules: {
+		matchPackageNames?: string[];
+		groupName?: string;
+		enabled?: boolean;
+		dependencyDashboardApproval?: boolean;
+		automerge?: boolean;
+	}[];
 };
 function extract(
 	path: string,
@@ -78,7 +84,7 @@ test("OMP retains JSON extraction identity but requires manual whole-pin updates
 	expect(scripts["sync:release-omp"]).toBe("bun scripts/sync-release-omp.ts");
 });
 
-test("Bun pins share a group while Renovate leaves OpenSpec to the coordinated update", () => {
+test("Bun pins share a group while OpenSpec updates wait for separate approval", () => {
 	const bunGroup = renovate.packageRules.find(rule => rule.matchPackageNames?.includes("bun"));
 	expect(bunGroup?.matchPackageNames).toContain("oven-sh/bun");
 	expect(extract(".bun-version", "1.3.14\n")[0]?.value).toBe("1.3.14");
@@ -86,13 +92,16 @@ test("Bun pins share a group while Renovate leaves OpenSpec to the coordinated u
 	const openspecRule = renovate.packageRules.find(rule =>
 		rule.matchPackageNames?.includes("@fission-ai/openspec"),
 	);
-	expect(openspecRule?.enabled).toBe(false);
+	expect(openspecRule?.dependencyDashboardApproval).toBe(true);
+	expect(openspecRule?.automerge).toBe(false);
+	expect(openspecRule?.groupName).toBeDefined();
+	expect(openspecRule?.groupName).not.toBe("non-major dependencies");
 	expect(extract(".github/workflows/openspec.yml", "@fission-ai/openspec@1.14.1")).toEqual([]);
-	// Only pins that must move with generated artifacts stay out of Renovate.
+	// OMP tags need all six reviewed asset digests, not approval of a tag-only change.
 	const disabled = renovate.packageRules
 		.filter(rule => rule.enabled === false)
 		.flatMap(rule => rule.matchPackageNames ?? []);
-	expect(disabled.sort()).toEqual(["@fission-ai/openspec", "can1357/oh-my-pi"]);
+	expect(disabled).toEqual(["can1357/oh-my-pi"]);
 	const scripts = JSON.parse(readFileSync(join(repository, "package.json"), "utf8")).scripts;
 	expect(scripts["sync:openspec-adapters"]).toBe("bun scripts/openspec-adapters.ts sync");
 });
