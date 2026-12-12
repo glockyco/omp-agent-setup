@@ -2,20 +2,6 @@
 
 ## ADDED Requirements
 
-### Requirement: Terms and unchecked statements
-
-The plain-prose rule SHALL keep a field's English terms in German text and SHALL keep a statement that something is unchecked, because readers use those terms and may act on an unchecked claim.
-
-#### Scenario: German correspondence with English terms
-
-- **WHEN** an agent drafts German text in a field that uses English terms
-- **THEN** the rule directs it to keep the terms readers use rather than translate them
-
-#### Scenario: A claim is not verified
-
-- **WHEN** an agent reports a result whose source it could not check
-- **THEN** the rule keeps the statement that it is unchecked, because the reader may act on it
-
 ### Requirement: User-facing text skill
 
 The plugin SHALL ship a `user-text` skill for text that players or users of a product read, and the plain-prose rule SHALL point to it. The skill SHALL direct agents to describe what readers see and do, with each control beside the step that uses it, to leave out what the product handles for them or what they meet anyway in normal use, to put lookup information in tables and to name headings after what readers look for.
@@ -40,3 +26,15 @@ Good and bad examples for a genre SHALL live in the skill or reference that owns
 
 - **WHEN** the owner corrects the same kind of wording in review cards, correspondence or reader-facing copy again
 - **THEN** the agent adds a contrasting example to the skill or reference for that genre instead of a ban in the always-loaded rule
+
+## MODIFIED Requirements
+
+### Requirement: Prose rule exemptions
+
+The plain-prose rule SHALL leave the punctuation of code, grammars, quotations, and manuscripts such as papers and theses unchanged. It SHALL NOT prescribe a controlled language. The only writing it SHALL route to a skill is text that players or users of a product read, which goes to the `user-text` skill.
+
+#### Scenario: Read the exemptions
+
+- **WHEN** OMP loads the plugin rules
+- **THEN** the plain-prose rule names code, grammars, quotations and manuscripts as exempt
+- **AND** the only writing it routes to a skill is text for players and users of a product

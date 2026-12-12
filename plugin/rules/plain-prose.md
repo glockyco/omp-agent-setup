@@ -10,8 +10,7 @@ Code, grammars, quotations and manuscripts such as papers and theses keep their 
 punctuation.
 
 Write what this reader needs to know or do, in the words they use, as someone who knows the
-subject would say it to them. Leave out what they don't need. In German text, keep the English
-terms the field uses rather than translating them.
+subject would say it to them. Leave out what they don't need.
 In a draft message or review card, give the recipient only the current request or choice,
 the context they need, and what they can do next. Leave out earlier rounds.
 For text that players or users of a product read, follow `skill://user-text`.
@@ -20,5 +19,4 @@ For text that players or users of a product read, follow `skill://user-text`.
 - Straight quotes and apostrophes only. No em or en dashes, ellipsis characters,
   arrows or section signs.
 - No bold lead-ins on bullets and no slogans.
-- Factual sentences without filler or hedging. Keep a statement that something is unchecked,
-  because the reader may act on it.
+- Factual sentences without filler or hedging.
