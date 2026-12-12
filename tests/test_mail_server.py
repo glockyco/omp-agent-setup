@@ -136,7 +136,7 @@ class DraftTool(unittest.TestCase):
         self.assertFalse(failed, text)
         self.assertIn("id: scch:new", text)
         self.assertIn("attachments: Travel Expense.xlsx", text)
-        self.assertIn("Replaced scch:old, which is now in Deleted Items.", text)
+        self.assertIn("Moved the earlier draft scch:old to Deleted Items.", text)
         self.assertEqual(self.scch.drafts[0]["attachments"], [str(self.report.resolve())])
 
     def test_a_missing_attachment_saves_nothing_and_names_the_path(self):
@@ -284,6 +284,17 @@ class Backends(unittest.TestCase):
         self.assertFalse(failed)
         self.assertIn("fastmail:f1", text)
         self.assertIn("scch mail is unreachable: Microsoft Graph is offline", text)
+        self.assertIn("Outlook on the web", text)
+
+    def test_failed_search_reports_the_unchecked_mailbox_even_without_matches(self):
+        server = mail.Server({
+            "scch": FakeBackend("scch", error=mail.MailError("search quota exceeded")),
+            "fastmail": FakeBackend("fastmail"),
+        })
+        text, failed = call(server, "search", {"text": "AQUA"})
+        self.assertFalse(failed, text)
+        self.assertEqual(text.splitlines()[0], "No matches.")
+        self.assertIn("scch search failed: search quota exceeded", text)
         self.assertIn("Outlook on the web", text)
 
     def test_every_backend_unreachable_is_an_error(self):
@@ -1000,7 +1011,7 @@ class GraphDrafts(unittest.TestCase):
             text, failed = self.draft(graph_server(graph), to="a@example.org", subject="Revised",
                                       replaces="scch:mid:old@x", attachments=[str(small), str(large)])
         self.assertFalse(failed, text)
-        self.assertIn("Replaced scch:mid:old@x", text)
+        self.assertIn("Moved the earlier draft scch:mid:old@x to Deleted Items.", text)
         draft = graph.messages[-1]
         self.assertEqual((draft["parentFolderId"], old["parentFolderId"]), ("drafts", "deleted"))
         self.assertEqual([kind for kind, *_ in graph.writes], ["create", "attach", "upload", "upload", "discard"])
@@ -1034,8 +1045,9 @@ class GraphDrafts(unittest.TestCase):
         graph.messages.append(old)
         text, failed = self.draft(graph_server(graph), to="a@example.org", subject="Revised", replaces="scch:mid:old@x")
         self.assertFalse(failed, text)
-        self.assertIn("The new draft is saved", text)
-        self.assertIn("could not be confirmed", text)
+        self.assertIn("Saved a draft in Drafts: Revised", text)
+        self.assertIn("Moving the earlier draft scch:mid:old@x to Deleted Items could not be confirmed", text)
+        self.assertIn("Check Drafts before saving or discarding again.", text)
         self.assertIn("busy", text)
         self.assertEqual([m["parentFolderId"] for m in graph.messages[-2:]], ["drafts", "drafts"])
 
@@ -1387,6 +1399,7 @@ class FakeJmap:
         self.emails = {e["id"]: e for e in emails}
         self.calls, self.uploads, self.downloads = [], [], []
         self.tokens, self.methods = [], []
+        self.move_outcome = "confirmed"
 
     def __call__(self, request):
         self.tokens.append(request.get_header("Authorization"))
@@ -1416,7 +1429,16 @@ class FakeJmap:
             elif name == "Email/set" and "create" in args:
                 result = {"created": {"draft": {"id": "NEW"}}}
             elif name == "Email/set":
-                result = {"updated": {i: None for i in args["update"]}}
+                if self.move_outcome == "timeout":
+                    raise TimeoutError("no response to the move")
+                if self.move_outcome == "rejected":
+                    result = {"notUpdated": {i: {"type": "forbidden"} for i in args["update"]}}
+                elif self.move_outcome == "unconfirmed":
+                    result = {}
+                elif self.move_outcome == "missing":
+                    continue
+                else:
+                    result = {"updated": {i: None for i in args["update"]}}
             else:
                 raise AssertionError(name)
             responses.append([name, result, tag])
@@ -1490,11 +1512,34 @@ class FastmailDrafts(unittest.TestCase):
         self.assertEqual(self.jmap.uploads[0][1], b"%PDF")
 
     def test_a_replaced_draft_moves_to_trash_after_the_new_one_is_saved(self):
-        saved = self.backend().draft({"to": "a@x.at", "subject": "s", "body": "b", "replaces": "fastmail:D0"})
+        text, failed = call(mail.Server({"fastmail": self.backend()}), "draft",
+                            {"replyTo": "fastmail:M1", "body": "b", "replaces": "fastmail:D0"})
+        self.assertFalse(failed, text)
+        self.assertIn("id: fastmail:NEW", text)
+        self.assertIn("Moved the earlier draft fastmail:D0 to Trash.", text)
         sets = self.jmap.set_calls()
         self.assertIn("create", sets[0])
         self.assertEqual(sets[1]["update"], {"D0": {"mailboxIds": {"tr": True}}})
-        self.assertTrue(saved["replaced"])
+
+    def test_move_failure_does_not_hide_the_new_fastmail_draft(self):
+        for outcome, status, reason in (
+            ("rejected", "failed", "forbidden"),
+            ("timeout", "could not be confirmed", "no response to the move"),
+            ("unconfirmed", "could not be confirmed", "did not confirm the move"),
+            ("missing", "could not be confirmed", "did not confirm the move"),
+        ):
+            with self.subTest(outcome=outcome):
+                server = mail.Server({"fastmail": self.backend()})
+                self.jmap.move_outcome = outcome
+                text, failed = call(server, "draft", {"replyTo": "fastmail:M1", "body": "b", "replaces": "fastmail:D0"})
+                self.assertFalse(failed, text)
+                self.assertIn("Saved a draft in Fastmail's Drafts", text)
+                self.assertIn("id: fastmail:NEW", text)
+                self.assertIn(f"Moving the earlier draft fastmail:D0 to Trash {status}", text)
+                self.assertIn(reason, text)
+                self.assertIn("Check Drafts before saving or discarding again.", text)
+                self.assertIn("Nothing was sent.", text)
+                self.assertEqual(len(self.jmap.set_calls()), 2)
 
     def test_mail_outside_drafts_is_neither_replaced_nor_discarded(self):
         backend = self.backend()
