@@ -1099,17 +1099,12 @@ export function createKeystore(
 // ---------------------------------------------------------------------------
 
 const DESCRIPTION = [
-	"Log in to websites, APIs and command-line tools with the passwords, API keys, tokens and TOTP codes stored in your Bitwarden vaults, without seeing them: `private` (personal and university accounts, such as aau.at) and `scch` (SCCH accounts, reachable only on the SCCH network or FortiClient VPN). Use it whenever a sign-in page, a password prompt or a missing token blocks work, before asking the person.",
-	"search returns entry names, ids, usernames, URIs and field names, not secrets. file delivers one field to a private file and returns its path after entry approval.",
-	"Use the path without printing or reading the value into the conversation: --passwordfile PATH, $(cat PATH) inside a command, curl -H @PATH for header files, or a dotenv loader for dotenv files.",
-	"For browser sign-in, use `await tab.fill(selector, (await Bun.file(PATH).text()))` in a JavaScript eval cell.",
-	"`vault` only reads from Bitwarden: to save or change an entry, open vault.bitwarden.com in a Tern browser tab and ask the person to sign in there, because the Bitwarden extension in their Chrome blocks the connection to the web vault tab.",
-	"Create the entry or find it with the page's own search and edit it there, filling secret fields from files so values never enter the conversation.",
-	"Do not reload or navigate that tab because reloading locks the web vault.",
-	"The hooks replace registered literal values of at least six characters with [vault:...] labels in tool results, model context and provider payload fields. They block tool calls containing those values. They do not cover usernames, shorter values, encoded forms, images or output outside the hooks.",
-	"The main session unlocks the vault. Headless subagents can deliver entries marked 'Allow always'. If unlock or approval needs a dialog, send the main session only the vault, item, field and purpose. The main session runs vault itself and returns only the usable path or operation result, never the secret. Dialogs are not forwarded. Do not bypass denials.",
-	"Unlock keys expire at local midnight and are cached in the OS keystore where supported. Delivery files and their index are private same-user files, not keystore entries. Expired files are removed at a later session start or vault access, not by a timer. lock deletes the vault's files immediately.",
-	"If a path is missing or expired, call file again for the same entry and field and use the new path. Request a fresh totp file immediately before use because the code expires sooner.",
+	"Use Bitwarden passwords, API keys, tokens and TOTP codes for website, API and command-line sign-ins before asking for credentials. Search `private` for personal or university accounts and `scch` for SCCH accounts, which require the SCCH network or FortiClient VPN.",
+	"Pass the approved field's private file to a client that reads it, for example `--passwordfile PATH`, `curl -H @PATH` or a dotenv loader. Keep values out of process arguments and chat. If a file is missing or expired, call `file` again and use the new path. Request a fresh TOTP file just before use.",
+	"For browser sign-in, fill the field from the file in JavaScript eval without printing its value.",
+	"`vault` only reads from Bitwarden. To add or edit an entry, open vault.bitwarden.com in a Tern browser tab to avoid a conflict with the Bitwarden extension in the relay browser. Ask the person to sign in, create the entry or find it with the page's search, and fill secret fields from files. Keep the tab on the web vault because reloading locks it.",
+	"The main session unlocks the vault. Headless subagents can use entries marked 'Allow always'. For unlock or approval, give the main session only the vault, item, field and purpose. It calls `vault` and returns only the path or operation result. Dialogs are not forwarded. Do not bypass denials.",
+	"Redaction covers registered literal values of at least six characters in hooked text, not usernames, encoded values, images or output outside the hooks.",
 ].join(" ");
 
 export function createVaultExtension(deps: VaultDeps): (pi: ExtensionAPI) => void {

@@ -604,46 +604,30 @@ describe("delivery", () => {
 		expect(headless.prompts).toEqual([]);
 	});
 
-	test("the registered description explains headless handoff and redaction and cleanup limits", () => {
+	test("the registered description directs agents to pass the file, not its value", () => {
 		const { description } = setup();
-		expect(description).toContain("Headless subagents can deliver entries marked 'Allow always'");
-		expect(description).toContain(
-			"If unlock or approval needs a dialog, send the main session only the vault, item, field and purpose",
-		);
-		expect(description).toContain(
-			"The main session runs vault itself and returns only the usable path or operation result, never the secret",
-		);
-		expect(description).toContain("Dialogs are not forwarded. Do not bypass denials.");
-		expect(description).toContain("registered literal values of at least six characters");
-		expect(description).toContain("tool results, model context and provider payload fields");
-		expect(description).toContain("block tool calls containing those values");
-		expect(description).toContain(
-			"do not cover usernames, shorter values, encoded forms, images or output outside the hooks",
-		);
-		expect(description).toContain(
-			"Unlock keys expire at local midnight and are cached in the OS keystore where supported",
-		);
-		expect(description).toContain(
-			"Delivery files and their index are private same-user files, not keystore entries",
-		);
-		expect(description).toContain(
-			"Expired files are removed at a later session start or vault access, not by a timer",
-		);
+		expect(description).toContain("--passwordfile PATH");
+		expect(description).toContain("curl -H @PATH");
+		expect(description).toContain("dotenv loader");
+		expect(description).toContain("Keep values out of process arguments");
+		expect(description).not.toContain("$(cat");
+	});
+
+	test("the registered description directs agents to a private vault handoff", () => {
+		const { description } = setup();
+		expect(description).toMatch(/main session unlocks .*Allow always/u);
+		expect(description).toContain("only the vault, item, field and purpose");
+		expect(description).toContain("returns only the path or operation result");
+		expect(description).toContain("Dialogs are not forwarded");
 	});
 
 	test("the registered description directs Bitwarden edits to the web vault", () => {
 		const { description } = setup();
-		expect(description).toContain(
-			"in a JavaScript eval cell. `vault` only reads from Bitwarden: to save or change an entry, open vault.bitwarden.com in a Tern browser tab and ask the person to sign in there",
+		expect(description).toMatch(
+			/only reads from Bitwarden.*vault\.bitwarden\.com in a Tern browser tab/u,
 		);
-		expect(description).toContain("the Bitwarden extension in their Chrome blocks the connection");
-		expect(description).toContain("find it with the page's own search and edit it there");
-		expect(description).toContain(
-			"filling secret fields from files so values never enter the conversation",
-		);
-		expect(description).toContain(
-			"Do not reload or navigate that tab because reloading locks the web vault.",
-		);
+		expect(description).toMatch(/Ask the person to sign in.*fill secret fields from files/u);
+		expect(description).toContain("reloading locks it");
 	});
 
 	test("remembered deny refuses without fetching the entry, allow once asks again", async () => {
