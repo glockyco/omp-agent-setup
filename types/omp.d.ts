@@ -58,10 +58,34 @@ declare module "@oh-my-pi/pi-coding-agent" {
 		isError?: boolean;
 	}
 
+	/** A message in the session context, with the fields the extensions read. */
+	export interface SessionMessage {
+		role: string;
+		customType?: string;
+		content?:
+			| string
+			| Array<{ type: string; text?: string; name?: string; arguments?: Record<string, unknown> }>;
+	}
+
 	export interface AgentEndEvent {
 		type: "agent_end";
 		messages: unknown[];
 		willContinue?: boolean;
+	}
+
+	/** Fired when a main-session run is about to settle after a reply without tool calls. */
+	export interface SessionStopEvent {
+		type: "session_stop";
+		messages: SessionMessage[];
+		last_assistant_message?: SessionMessage;
+		/** True when this stop follows a continuation that a stop hook requested. */
+		stop_hook_active: boolean;
+	}
+
+	export interface SessionStopEventResult {
+		continue?: boolean;
+		/** Model-visible context for the continuation turn, which the person does not see. */
+		additionalContext?: string;
 	}
 
 	export interface ExtensionUIDialogOptions {
@@ -157,7 +181,7 @@ declare module "@oh-my-pi/pi-coding-agent" {
 		hasUI: boolean;
 		ui: ExtensionUIContext;
 		sessionManager: ReadonlySessionManager;
-		agent?: { id: string };
+		agent?: { id: string; kind?: "main" | "sub" };
 	}
 
 	// `void` is intentional here: it expresses "caller ignores the return value"
@@ -237,6 +261,10 @@ declare module "@oh-my-pi/pi-coding-agent" {
 			handler: ExtensionHandler<BeforeProviderRequestEvent, unknown>,
 		): void;
 		on(event: "agent_end", handler: ExtensionHandler<AgentEndEvent>): void;
+		on(
+			event: "session_stop",
+			handler: ExtensionHandler<SessionStopEvent, SessionStopEventResult>,
+		): void;
 		sendMessage<T = unknown>(
 			message: CustomMessagePayload<T>,
 			options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" },

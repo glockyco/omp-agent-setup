@@ -122,6 +122,14 @@ Instructions say what is true and what is at stake, such as which host reaches w
 
 Alternative considered: the Freehand extreme of no rules at all. Rejected because this setup acts on real accounts, money and other people's mail, where the boundaries matter more than in a benchmark sandbox, and because OMP's prompt and tools already make deliberate choices this setup relies on.
 
+### Question cards held by a stop hook
+
+With the rule and the `question-cards` skill, agents opened a card in 3 of 6 approval trials. Agents on the released instructions asked in chat in all 6. Their reasoning called a card too heavy for a yes-or-no approval, so stronger wording would meet the same judgment. The plugin therefore enforces the route with OMP's `session_stop` hook, which runs for the main session once its reply has no tool calls and nothing else will resume the run. When that reply asks the person something and the turn opened no Plannotator review, the hook continues the turn once with a reminder. The stop after that continuation ends the turn, so a reply that still cannot use a card is not reminded twice. The extension also refuses the main session's ask tool.
+
+The check reads the reply's text: a question mark outside code, quotations, headings, tables and links, or a request or offer such as "tell me which" or "if you'd rather". On 300 final replies from the Mac's sessions between 2026-09-28 and 2026-12-12, drawn after the patterns were set and labelled by the default model role, 83% of the flagged replies asked something, and the check flagged 82% of the replies that did. Two thirds of the false flags restate a question that already waits in an open card, and the reminder tells the agent to end the turn then. Asks phrased as statements, such as "One choice is yours.", get no reminder.
+
+Alternatives considered: a reminder in every prompt, which costs tokens on every turn and can be passed over like the rule. A model that classifies each reply, which an extension can run only as a side turn over the whole conversation at every stop. An `agent_end` handler that sends a follow-up, which OMP delivers as a notification after the loop ends, while the stop hook is awaited before the session settles.
+
 ## Risks / Trade-offs
 
 - [Autonomy contract read as permission for external effects] → The contract names external effects as the exception and each repository names its own.
@@ -129,6 +137,7 @@ Alternative considered: the Freehand extreme of no rules at all. Rejected becaus
 - [Cross-repository edits drift from this plan] → Each repository change cites this change and the task that covers it.
 - [Trials pass on wording, not behavior] → Trials grade actions and tool calls in the transcript.
 - [Writing trials judged by a model that shares the writer's blind spots] → The owner judges register blind, and a fresh reader checks comprehension.
+- [The reminder fires on a reply that asks nothing] → About 6 in 100 replies, mostly ones that restate a question waiting in an open card. The reminder tells the agent to end the turn then, so a false reminder costs one short turn.
 - [Haiku's smaller context window cuts long scout runs short] → The comparison included the longest recent scout assignment, which peaked at 82K. The trial set includes a scout run past 100K tokens.
 - [A Claude plan at its limit stops scout and sonic runs, because Haiku has no fallback model] → The owner declined Luna as the fallback. A run that stops on the limit shows in the subagent result, and the main session can redo the work.
 - [Another session edits the same files] → The plan branch is rebased on main before each implementation step, and shipped requirements are modified instead of added again.

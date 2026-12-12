@@ -8,6 +8,7 @@
     "extensions": [
       "./extensions/notes-vault-edit-gate.ts",
       "./extensions/personal-commit.ts",
+      "./extensions/question-card-reminder.ts",
       "./extensions/vault.ts"
     ]
   }
