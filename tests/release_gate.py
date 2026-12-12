@@ -632,7 +632,7 @@ def stop_rpc(process, tree):
             if os.name == "nt":
                 try:
                     # EOF asks OMP to dispose its local servers and pipes.
-                    process.wait(timeout=WINDOWS_EXIT_TIMEOUT)
+                    process.wait(timeout=PROCESS_EXIT_TIMEOUT)
                 except subprocess.TimeoutExpired:
                     pass
         finally:
