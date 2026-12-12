@@ -42,7 +42,7 @@ Test permanent behavior changes with observable failures, not source text. Follo
 
 Use the [dependency ownership contract](openspec/specs/plugin-update-automation/spec.md#requirement-explicit-dependency-ownership) and [Renovate configuration](renovate.json). Keep updates reviewable. Do not add a competing Nix scheduler or store App credentials here. The [workstation runbook](https://github.com/glockyco/nix-config/blob/main/docs/operations/dependency-updates.md) owns central update operations.
 
-Regenerate the lockfile with the selected Bun when native dependencies change. For an OpenSpec update, change the canonical npm dependency, refresh the repository's Nix packaging lock and hashes, regenerate adapters and mirrors, and run the cross-system checks. Do not source Nix OpenSpec from `llm-agents`. For an OMP pin update, run `bun run sync:release-omp -- vX.Y.Z`, review every digest and run the cross-system checks. Neither update authorizes publication or a host upgrade.
+Regenerate the lockfile with the selected Bun when native dependencies change. Follow the [coordinated OpenSpec update](README.md#coordinate-an-openspec-update) when changing the OpenSpec pin. For an OMP pin update, run `bun run sync:release-omp -- vX.Y.Z`, review every digest and run the cross-system checks. The pin update does not authorize publication or a host upgrade.
 
 ## Release
 
