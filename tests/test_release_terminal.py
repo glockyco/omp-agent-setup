@@ -445,7 +445,6 @@ class TerminalTests(unittest.TestCase):
                     Profile()
             self.assertFalse(failed.exists())
 
-    @unittest.skipUnless(os.name == "nt", "Windows breakaway processes")
     def test_profile_cleanup_reaps_orphaned_omp_without_touching_another_home(self):
         import psutil
 
@@ -456,7 +455,9 @@ class TerminalTests(unittest.TestCase):
             "'from pathlib import Path; import time; "
             "Path(\"ready\").touch(); time.sleep(120)'], "
             "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, "
-            "creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP); "
+            "start_new_session=sys.platform != 'win32', "
+            "creationflags=(subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) "
+            "if sys.platform == 'win32' else 0); "
             "print(worker.pid)"
         )
         with tempfile.TemporaryDirectory() as foreign_home, patch.dict(os.environ, {"OMP_BIN": str(executable)}):
@@ -479,7 +480,7 @@ class TerminalTests(unittest.TestCase):
                     self.assertTrue(process.is_running())
                 owned, foreign = workers
                 profile.close()
-                self.assertFalse(owned.is_running())
+                owned.wait(timeout=0)
                 self.assertFalse(profile.root.exists())
                 self.assertTrue(foreign.is_running())
             finally:
