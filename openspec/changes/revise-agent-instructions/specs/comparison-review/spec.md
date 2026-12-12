@@ -108,7 +108,8 @@ The plugin SHALL hold the main session to question cards, because agents skip th
 #### Scenario: A question in the reply
 
 - **WHEN** the main session's last reply asks the person something and its turn opened no Plannotator review
-- **THEN** the turn continues once with a reminder to ask through a question card, or to end the turn when the question already waits in an open card
+- **THEN** the turn continues once with a reminder to ask through a question card, or to end the turn when the reply waits for nothing or the question already waits in an open card
+- **AND** the reminder tells the agent not to turn a decision it already made into a question
 - **AND** the stop after that continuation ends the turn
 
 #### Scenario: The ask tool

@@ -126,7 +126,7 @@ describe("question card reminder", () => {
 		).toEqual(reminded);
 	});
 
-	test("question marks in code, quotations and links are not questions to the person", () => {
+	test("question marks in code, quotations, quoted text and links are not questions to the person", () => {
 		const gate = bind();
 		expect(
 			gate.stop([
@@ -136,6 +136,34 @@ describe("question card reminder", () => {
 				),
 			]),
 		).toBeUndefined();
+		expect(
+			gate.stop([
+				user("Fix the FAQ entry."),
+				reply('The new heading is "How can I tell merchants from quest givers?", and I committed it.'),
+			]),
+		).toBeUndefined();
+	});
+
+	test("telling the person what a source can't say is not a request to say something", () => {
+		const gate = bind();
+		expect(
+			gate.stop([
+				user("Check the FAQ claim."),
+				reply("The export lists the roles. I can't say whether they match the game."),
+			]),
+		).toBeUndefined();
+		expect(
+			gate.stop([
+				user("Clean up the server."),
+				reply("I didn't stop the server; say if you want it shut down."),
+			]),
+		).toEqual(reminded);
+		expect(
+			gate.stop([
+				user("Keep the restructure."),
+				reply("I'll do both in that order, unless you'd rather keep the restructure separate."),
+			]),
+		).toEqual(reminded);
 	});
 
 	test("the stop after the reminder's continuation ends the turn, so a reply that still cannot use a card is not reminded twice", () => {
