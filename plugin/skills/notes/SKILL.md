@@ -16,7 +16,7 @@ Read the vault's `Conventions.md` before changing notes. For this vault, its con
 
 ## Write
 
-Complete a `read` of `skill://notes` and of `Conventions.md` before your first change to this vault, whether through `edit` or `write` or through a Workbench `step`, `wait` or `log`, which write to notes too. Do not send the read and the change together. Read it again after a session switch, branch, clear or compaction. The structured gate sees only `edit` and `write`, so Workbench writes depend on you following this skill. Do not use the shell, CLI or direct filesystem access to bypass the gate.
+Complete a `read` of `skill://notes` and of `Conventions.md` before your first change to this vault, whether through `edit` or `write` or through a Workbench `step`, `wait` or `log`, which write to notes too. Do not send the read and the change together. Read it again after a session switch, branch, clear or compaction. A gate refuses `edit`, `write` and those Workbench actions in the vault until you have read this skill. Do not use the shell, CLI or direct filesystem access to bypass it.
 
 - Propose changes to `Conventions.md` in Plannotator and make them only after approval, never as a side effect of other work.
 - Describe plugin behavior in the plugin's own documentation.
