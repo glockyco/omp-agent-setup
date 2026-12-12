@@ -1429,9 +1429,14 @@ class FastmailBackend:
         return native
 
     def to_trash(self, native: str) -> str | None:
-        """Moves the mail to Trash and returns the reason when that fails."""
-        answer = self.call([["Email/set", {"update": {native: {"mailboxIds": {self.role("trash"): True}}}}, "s"]], write=True)[0][1]
-        return None if native in (answer.get("updated") or {}) else str((answer.get("notUpdated") or {}).get(native))
+        """Return a rejection reason only when Fastmail explicitly rejects the move."""
+        responses = self.call([["Email/set", {"update": {native: {"mailboxIds": {self.role("trash"): True}}}}, "s"]], write=True)
+        answer = responses[0][1] if responses else {}
+        if native in (answer.get("updated") or {}):
+            return None
+        if problem := (answer.get("notUpdated") or {}).get(native):
+            return " ".join(filter(None, (problem.get("type"), problem.get("description"))))
+        raise MailError("Fastmail did not confirm the move to Trash")
 
     def draft(self, args: dict) -> dict:
         self.session(write=True)
@@ -1488,11 +1493,15 @@ class FastmailBackend:
         saved = {"id": f"fastmail:{created['id']}", "subject": subject, "to": self.address_text(to),
                  "cc": self.address_text(cc), "attachments": [a["name"] for a in attachments]}
         if earlier is not None:
-            failure = self.to_trash(earlier)
-            if failure is None:
-                saved["replaced"] = True
+            try:
+                failure = self.to_trash(earlier)
+            except (MailError, Unreachable) as exc:
+                saved["replaceError"] = str(exc)
             else:
-                saved["replaceError"] = failure
+                if failure is None:
+                    saved["replaced"] = True
+                else:
+                    saved["replaceRejected"] = failure
         return saved
 
     @staticmethod
@@ -1594,9 +1603,10 @@ TOOLS = [
     {
         "name": "search",
         "description": ("Search SCCH mail and private Fastmail mail, including the Gmail and AAU archives, newest first. "
-                        "SCCH search includes filed and sent mail and Deleted Items. It matches words and word prefixes, "
-                        "not the middle of a word. When one mailbox is unavailable, the result includes matches from the other "
-                        "and explains what's missing. " + EXTERNAL_NOTE),
+                        "SCCH search includes filed and sent mail and Deleted Items, but not Public Folders or Sync Issues. "
+                        "It matches words and word prefixes, not the middle of a word. Check each relevant backend for an "
+                        "unreachable or failed search notice before reporting that a mail does not exist. Matches from "
+                        "another backend or a 'No matches.' heading leave a failed backend unchecked. " + EXTERNAL_NOTE),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1647,22 +1657,21 @@ TOOLS = [
         "description": ("Save a new mail, a reply or a forward as a draft for the person to review and send, and return "
                         "its id. A reply or forward goes to the Drafts folder of the original's mailbox, SCCH or "
                         "Fastmail, and a new mail to the SCCH mailbox unless mailbox names fastmail. A forward carries "
-                        "the original's attachments. To revise a draft, pass its id as replaces. This saves the new draft "
-                        "first, then moves the earlier one to Deleted Items or Trash. The server blocks send requests."),
+                        "the original's attachments. The server blocks send requests."),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "body": {"type": "string", "description": "plain text, added above the quoted original in a reply or forward"},
                 "replyTo": {"type": "string", "description": "id of the mail to reply to"},
                 "replyAll": {"type": "boolean"},
-                "forward": {"type": "string", "description": "id of the mail to forward. Supply recipients in to"},
+                "forward": {"type": "string", "description": "id of the mail to forward"},
                 "mailbox": {"type": "string", "enum": ["scch", "fastmail"], "description": "where a new mail goes, default scch"},
-                "to": {"type": "string", "description": "recipients separated by semicolons. Omit for a reply to use its default recipients"},
+                "to": {"type": "string", "description": "recipients separated by semicolons. Required for new mail and forwards. Overrides the default reply recipients when supplied"},
                 "cc": {"type": "string"},
                 "subject": {"type": "string", "description": "required for a new mail"},
                 "attachments": {"type": "array", "items": {"type": "string"}, "description": "paths of local files to attach"},
                 "replaces": {"type": "string",
-                             "description": "id of an earlier draft, which moves to Deleted Items or Trash once this one is saved"},
+                             "description": "id of an earlier draft in the same mailbox. Saves the new draft first and reports whether the earlier draft moved to Deleted Items or Trash"},
             },
             "required": ["body"],
         },
@@ -1735,7 +1744,7 @@ class Server:
                 failed += 1
                 continue
             except MailError as exc:
-                notes.append(f"{name}: {exc}")
+                notes.append(f"{name} search failed: {exc}. {ROUTES[name]}")
                 failed += 1
                 continue
             found_all.extend(found)
@@ -1788,14 +1797,13 @@ class Server:
         if saved.get("attachments"):
             lines.append("attachments: " + ", ".join(saved["attachments"]))
         if saved.get("replaced"):
-            lines.append(f"Replaced {args['replaces']}, which is now in {TRASH_PLACE[target]}.")
-        elif saved.get("replaceError"):
-            if target == "scch":
-                lines.append(f"The new draft is saved. Moving the earlier draft {args['replaces']} to Deleted Items "
-                             f"could not be confirmed: {saved['replaceError']}")
-            else:
-                lines.append(f"The earlier draft {args['replaces']} is still in {DRAFT_PLACE[target]}, because moving it "
-                             f"failed: {saved['replaceError']}. Discard it with discard.")
+            lines.append(f"Moved the earlier draft {args['replaces']} to {TRASH_PLACE[target]}.")
+        elif "replaceRejected" in saved:
+            lines.append(f"Moving the earlier draft {args['replaces']} to {TRASH_PLACE[target]} failed: "
+                         f"{saved['replaceRejected']}. Check Drafts before saving or discarding again.")
+        elif "replaceError" in saved:
+            lines.append(f"Moving the earlier draft {args['replaces']} to {TRASH_PLACE[target]} could not be confirmed: "
+                         f"{saved['replaceError']}. Check Drafts before saving or discarding again.")
         lines.append("Nothing was sent.")
         return "\n".join(lines), False
 

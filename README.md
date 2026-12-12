@@ -46,11 +46,13 @@ Describe the task to OMP or load the relevant [skill](plugin/skills) by name. Th
 
 ### Access SCCH mail
 
+Put Python 3 on the OMP host's PATH as `python`. The plugin starts the `mail` server with that command.
+
 The `mail` server uses Microsoft Graph to search, read, save attachments, file mail and manage SCCH drafts. The code only permits the requests it needs and blocks sending, even if the Microsoft sign-in grants sending permissions. Fastmail uses separate tokens.
 
 On each computer, try an SCCH `search`. If it says you need to sign in, run the command it prints in a desktop terminal on that computer, as the same user who runs OMP. The command runs `sign-in` with the installed plugin's `mail/server.py`. Select your SCCH account in the browser and finish signing in there. Retry the tool once the terminal reports success.
 
-Korolev stores the sign-in encrypted for your Windows user in `%LOCALAPPDATA%\omp-mail\scch-sign-in.dpapi`. The Mac uses the `omp-mail-scch` Keychain item and can reuse a valid sign-in. If the sign-in expires or is revoked, run the same command again. If SCCH mail is unavailable, use [Outlook on the web](https://outlook.cloud.microsoft/mail/). Fastmail still works independently.
+Korolev stores the sign-in encrypted for your Windows user in `%LOCALAPPDATA%\omp-mail\scch-sign-in.dpapi`. The Mac uses the `omp-mail-scch` Keychain item and can reuse a valid sign-in. If the sign-in expires or is revoked, run the same command again. If the server can't reach SCCH mail, open [Outlook on the web](https://outlook.cloud.microsoft/mail/) to check it yourself. Fastmail still works independently.
 
 SCCH search includes sent and filed mail. Use words or the start of a word in the subject or body, not the middle of a word. Use a folder, a date range or a sender or recipient to narrow results. The search index can lag behind mailbox changes. Use `read` with a known mail id to check a recent move or flag change.
 
