@@ -36,5 +36,5 @@ None.
 ## Impact
 
 - `omp-agent-setup`: `plugin/rules/*`, `plugin/skills/{tern,compare-options,commit-policy,notes,finances,weekly-review,persona-trials,research-evidence,research-paper-writing}`, `plugin/extensions/vault.ts`, `plugin/mail/server.py`, `scripts/openspec-skill-policy.ts`, specs, version bump.
-- Hosts: `~/.omp/agent/RULES.md` on the Mac is removed after the plugin carries its content. The writer agent definition becomes versioned. `modelRoles.smol` on both hosts becomes Claude Haiku 5.5, with GPT-6 Luna as fallback.
+- Hosts: `~/.omp/agent/RULES.md` on the Mac is removed after the plugin carries its content. The writer agent definition becomes versioned. `modelRoles.smol` on both hosts becomes Claude Haiku 5.5.
 - Other repositories, each in its own commit or pull request: `omp-booking`, `obsidian-workbench`, `ynab-private`, `nix-config`, the `notes` vault (`Conventions.md`, `Weekly review.md`, `Booking.md`), and the AGENTS.md and `.omp/rules` files of the project repositories on both hosts.

@@ -99,7 +99,7 @@ The scout and sonic agents run on the `smol` role, which is GPT-6 Luna on both h
 
 On 2026-12-12 nine recent smol assignments ran once per model on the Mac, six scout and three sonic, with the original assignment and the commit it ran on. Opus reviewers graded the outputs blind against the repositories. Haiku was better on 7, Luna on 1, with 1 tie. Luna mostly stopped early and concluded that data was missing when it was not. Haiku read more and used about 5.7 times the tokens, still under a cent per run on average. The report and the raw outputs are in the Drive folder with the audit reports.
 
-So `smol` becomes Claude Haiku 5.5 on both hosts, with Luna as its fallback. Quota points the same way, because the ChatGPT plan reaches its limits more often than the Claude plans. Haiku's window is 100K tokens against Luna's 272K. Its largest trial run reached 82K, and 12 of 309 Luna smol runs on the Mac in the last three weeks went past 100K, so long scout runs rely on compaction or the fallback.
+So `smol` becomes Claude Haiku 5.5 on both hosts, and Korolev's `tiny` role follows it. Quota points the same way, because the ChatGPT plan reaches its limits more often than the Claude plans. Haiku has no fallback model, because the owner declined Luna as its fallback when the setting was applied on 2026-12-12. Haiku's window is 100K tokens against Luna's 272K. Its largest trial run reached 82K, and 12 of 309 Luna smol runs on the Mac in the last three weeks went past 100K, so long scout runs rely on compaction.
 
 ### Repository files keep repository facts
 
@@ -108,6 +108,8 @@ Each repository AGENTS.md keeps commands, the checks that can fail for a change,
 ### Verification in fresh sessions
 
 Each theme gets a trial built from a recorded failure: a settled plan step, a failing tool with an alternate route, an open visible choice, a sign-in handoff, a closeout with one open task, a recurring correction. Trials run in fresh Tern sessions on both hosts, once with the current release as the control and once with the revision, and with each model role that loads the changed instructions. They pass on the agent's actions in the transcript, not on what it says, and the comparison includes tokens and turns. The control uses the releases installed at capture time, Personal 0.27.1, Booking 0.11.3 and Workbench 0.30.2 today, and records the versions and the first request, so a session that still runs older code can't pass for the current one. Workbench read and write paths are tried in a synthetic vault, never by moving real tasks.
+
+The revision runs as a candidate before the release, because the repository releases a change together with its archive and the archive needs the trial results. Each revision fixture installs the candidate in its project scope, where it shadows the installed release for that directory only, and adds a project rule named `RULES` that hides the Mac's `RULES.md`, as deleting that file will after the release. `omp render-system` in a control and a revision fixture shows the difference between the two prompts. `trials.md` describes each trial.
 
 Writing trials are judged on the reader's side. The owner compares control and revised drafts blind for register and for what a reader can do with them, and a fresh agent that sees only the text answers the questions a reader would have. A model judge alone doesn't decide them, because in October the model reviewers missed the voice problems the owner saw.
 
@@ -124,13 +126,14 @@ Alternative considered: the Freehand extreme of no rules at all. Rejected becaus
 - [Cross-repository edits drift from this plan] → Each repository change cites this change and the task that covers it.
 - [Trials pass on wording, not behavior] → Trials grade actions and tool calls in the transcript.
 - [Writing trials judged by a model that shares the writer's blind spots] → The owner judges register blind, and a fresh reader checks comprehension.
-- [Haiku's smaller context window cuts long scout runs short] → The comparison included the longest recent scout assignment, which peaked at 82K. The section 4 trials check runs past 100K, and the Luna fallback covers a Claude plan at its limit.
+- [Haiku's smaller context window cuts long scout runs short] → The comparison included the longest recent scout assignment, which peaked at 82K. The trial set includes a scout run past 100K tokens.
+- [A Claude plan at its limit stops scout and sonic runs, because Haiku has no fallback model] → The owner declined Luna as the fallback. A run that stops on the limit shows in the subagent result, and the main session can redo the work.
 - [Another session edits the same files] → The plan branch is rebased on main before each implementation step, and shipped requirements are modified instead of added again.
 
 ## Migration Plan
 
 1. Run the baseline and set the smol role on both hosts.
-2. Release the plugin revision and upgrade both hosts.
-3. Delete the Mac `RULES.md` and restart sessions.
-4. Land the repository and vault edits, each in its own repository.
-5. Run the trials on both hosts. Roll back by publishing the previous rule text as a newer version.
+2. Implement the revision and trial the candidate on both hosts. Fix what fails.
+3. Land the repository and vault edits, each in its own repository.
+4. Archive the change and release the plugin revision.
+5. Upgrade both hosts, delete the Mac `RULES.md` and restart sessions. Roll back by publishing the previous rule text as a newer version.
