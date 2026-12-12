@@ -30,7 +30,7 @@ Use a focused workflow directly when the request clearly matches one. Use this r
 | Archive a finished change | `openspec-archive-change` |
 | Verify implementation, archive several changes or learn the workflow on a first run | Read `references/without-skills.md` for these operations. They do not have separate skills. |
 
-If the intent is ambiguous, ask which route the user wants. For decisions, approvals or questions that need an answer before continuing, read only `skill://compare-options/references/question-card.md`. Preserve the scope of the question and any separate approval required here.
+If the intent is ambiguous, ask which route the user wants. For decisions, approvals or questions that need an answer before continuing, read only `skill://question-cards`. Preserve the scope of the question and any separate approval required here.
 
 When handing off a workflow, pass any already resolved root, store and current change list. Otherwise let the workflow resolve them when it needs them. For several steps, run them in order and honor every stop and consent boundary. A failed sync does not lead to archive.
 

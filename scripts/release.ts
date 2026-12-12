@@ -14,8 +14,10 @@ const SKILLS = [
 	"commit-policy",
 	"compare-options",
 	"finances",
+	"fix-defects",
 	"notes",
 	"persona-trials",
+	"question-cards",
 	"research-evidence",
 	"research-paper-writing",
 	"tern",
@@ -23,7 +25,6 @@ const SKILLS = [
 ];
 // These runtime assets are not OMP discovery entries.
 const SKILL_ASSETS = [
-	"skills/compare-options/references/question-card.md",
 	"skills/research-evidence/references/survey.md",
 	"skills/research-evidence/scripts/search_index.py",
 	"skills/research-evidence/scripts/survey.py",

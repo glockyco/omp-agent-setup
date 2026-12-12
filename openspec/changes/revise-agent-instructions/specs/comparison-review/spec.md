@@ -47,6 +47,25 @@ The plugin SHALL ship `compare-options` for unsettled visible wording and design
 - **AND** the final choice comes from the person, not a model reviewer
 - **AND** the comparison shows two to four distinct options, the current version if one exists, a way to reject all options and a reasoned recommendation
 
+### Requirement: Questions in Plannotator
+
+The personal policy SHALL have agents ask for decisions, approvals and answers in Plannotator. The `question-cards` skill SHALL own the card formats and delivery independently of visual comparison. Decision and approval cards SHALL name a recommendation when evidence supports one. Open-ended cards SHALL NOT invent options or a recommendation. Opening a card or receiving comments SHALL NOT grant approval. Chat is allowed only when Plannotator cannot open, naming the file.
+
+#### Scenario: A decision comes up during work
+
+- **WHEN** an agent needs approval for a specific action
+- **THEN** the card names the action, lets the recipient decline and requires an explicit answer before the action
+
+#### Scenario: A missing fact blocks a workflow
+
+- **WHEN** an agent must ask for a fact and cannot infer its answer from the source
+- **THEN** it can use an open-ended card from the `question-cards` skill without loading the comparison skill or choosing a recommendation
+
+#### Scenario: The skill matches the moment of asking
+
+- **WHEN** an agent reads the skill listing while it needs the person's approval, decision or answer, including a yes-or-no approval before publishing
+- **THEN** the `question-cards` description matches that moment, so the agent reads the skill before it asks
+
 ## ADDED Requirements
 
 ### Requirement: Comparison at the proposed edit

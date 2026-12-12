@@ -13,7 +13,7 @@ Archive a completed change in the experimental workflow.
 
 Reuse an OpenSpec root and store already resolved for this operation. Otherwise, or if the working directory, selected store or root inputs changed, follow `skill://openspec/references/root.md` before continuing. Keep the selected-root flags. Reuse the change list from that lookup for selection when it is still current.
 
-For decisions, approvals or questions that need an answer before continuing, read only `skill://compare-options/references/question-card.md`. Preserve the scope of the question and any separate approval required here.
+For decisions, approvals or questions that need an answer before continuing, read only `skill://question-cards`. Preserve the scope of the question and any separate approval required here.
 
 Do not execute project-configured lifecycle actions. Ignore `lifecycle` and `lifecycleError` in instruction results. They do not change CLI operation state or workflow authorization.
 

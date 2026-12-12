@@ -17,7 +17,7 @@ Ask the person when the decision is theirs or the effect is hard to undo:
 - An action that a workflow or repository marks as needing approval, such as publishing, deploying, sending, paying or changing shared or live state. Prepare and verify it, then ask before you take it.
 - Input only they can give, such as a sign-in or a fact no source records.
 
-Ask in a Plannotator card, even for a yes-or-no approval, because Plannotator shows the person the material beside the question and brings their answer back to the session. Write the card as `skill://compare-options/references/question-card.md` describes, open it and check that the review shows what the person needs to answer. Ask in chat only when Plannotator cannot open, and name the card file.
+Ask through a Plannotator question card as `skill://question-cards` describes, even for a yes-or-no approval. Ask in chat only when Plannotator cannot open, and name the card file.
 
 The request sets the scope: the outcome it asks for, the audience or cases that outcome affects and the current phase of the work. Before you call a change sufficient, check the other cases it affects, because fixing one page, host or audience can leave the result unmet. While the person is still working out a problem, report findings and options instead of acting on one of them.
 
@@ -43,7 +43,7 @@ The request sets the scope: the outcome it asks for, the audience or cases that 
 
 ## Defects and corrections
 
-- Trace a defect to the behaviour that produces it, fix it where that behaviour lives and check the other places that share it, because a local patch leaves the same failure elsewhere. For a defect in code, add a test that reproduces the reported case and fails without the fix. After the fix, run that test, the page or command where the person saw the defect and the other callers of the changed code, because reasoning about a fix does not show what the person sees. When you find a second defect, fix it or record it. Do not present a partial fix as complete.
+- Trace a defect to the behaviour that produces it, fix it where that behaviour lives and check the other places that share it, because a local patch leaves the same failure elsewhere. For a defect in code, follow `skill://fix-defects`. When you find a second defect, fix it or record it. Do not present a partial fix as complete.
 - When the person corrects something that an instruction or a missing fact caused, record the fact with its reason where it belongs, in the rule, skill, tool description or repository file that owns it, and check in a fresh session that a case that used to fail now passes.
 
 ## Commits and lasting work

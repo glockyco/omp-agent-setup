@@ -1,4 +1,11 @@
+---
+name: question-cards
+description: Ask the person for an approval, a decision or an answer through a Plannotator question card. Use whenever you need their answer, such as before publishing, deploying or sending, or when a choice or fact is theirs, even for a yes-or-no approval.
+---
+
 # Plannotator question cards
+
+Ask the person through a card in Plannotator, not in the chat, even for a yes-or-no approval. Plannotator shows the person the material beside the question and brings their answer back to the session.
 
 The person answers from the card, not from the chat, so a card has to stand on its own. Ask only for the decision, approval or fact you need and say what the answer affects. Include what the person needs to answer: the current wording or state, the proposal, the feedback each change addresses, every candidate the decision depends on and, for a visual change, the matching views or a live preview. Before you open the card, read it as someone who hasn't seen the chat. Do not invent options or recommend an answer to a factual question. You do not need the comparison workflow to ask for a fact or for approval of a settled plan.
 
@@ -44,6 +51,6 @@ Change: night-only spawns get a moon icon and a legend entry.
 :::
 ```
 
-Write the card in a Markdown review file. Use the project's review location or an accessible private location when there is no project file to review. Keep private review files out of public Git history. Link or embed the actual material under review so it opens for the recipient. Open the file with `plannotator` and check that the review shows the card and the material it links. If Plannotator cannot open, name the card file and the decision it holds, and ask in chat.
+Write the card in a Markdown review file. Use the project's review location or an accessible private location when there is no project file to review. Keep private review files out of public Git history. Link or embed the actual material under review so it opens for the recipient. Open the file with the `plannotator` tool's `annotate` action, with the file as `target` and `gate` set, and check in its result that the review opened with the card and the material it links. Then tell the person what the review asks and end your turn to wait for the answer. If Plannotator cannot open, name the card file and the decision it holds, and ask in chat.
 
 Creating a card, receiving comments or getting no answer does not authorize an action. Wait for an explicit answer before doing anything that needs approval. An answer authorizes only the action and scope it names.
