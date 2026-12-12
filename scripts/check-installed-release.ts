@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import {
@@ -6,6 +6,7 @@ import {
 	checkOmpVersion,
 	cleanupReleaseOmp,
 	isolatedEnvironment,
+	removeReleaseScratch,
 	setupReleaseOmp,
 } from "./setup-release-omp.ts";
 
@@ -81,7 +82,7 @@ export async function checkInstalledRelease(
 		const code = await child.exited;
 		if (code !== 0) throw new Error(`installed-release gate failed with exit code ${code}`);
 	} finally {
-		if (scratch) await rm(scratch, { recursive: true, force: true });
+		if (scratch) await removeReleaseScratch(scratch);
 		if (setup) await cleanupReleaseOmp(setup.root);
 	}
 }
