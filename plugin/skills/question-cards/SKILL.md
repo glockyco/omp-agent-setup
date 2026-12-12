@@ -34,6 +34,8 @@ Why: Their dates and hours match the booking evidence above.
 :::
 ```
 
+When feedback from someone else leaves the response open, such as a reviewer's critique, first read the parts of the work it concerns. Then give each comment with what the work says now and the directions a response could take, with your recommendation, and ask which direction to take. Draft replacement text once the person has chosen, because finished text for a direction they would reject costs a round and steers the discussion.
+
 When changes answer feedback, put each comment beside the change that answers it. A card that lists the changes and links the feedback elsewhere leaves the person to match them up:
 
 ```markdown

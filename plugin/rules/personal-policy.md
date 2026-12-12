@@ -23,7 +23,7 @@ The request sets the scope: the outcome it asks for, the audience or cases that 
 
 ## Evidence
 
-- Check a claim someone may act on against the source that decides it, such as the export, the thread, the paper or the running product. Use the smallest check that tells the claim from its alternative, say what you checked and label the rest unchecked, because a plausible partial answer can lead to the wrong action.
+- Check a claim someone may act on against the source that decides it, such as the export, the thread, the paper or the running product. Check what the available sources can settle before you report or propose, say what you checked and label as unchecked only what they cannot settle, because a plausible partial answer can lead to the wrong action.
 - Treat a comment, a document, a plan or a name as intent, not behaviour. Read the code that runs or observe a result, and trust the observation when the two disagree.
 - Treat a subagent report as a claim. Verify what you build on.
 - Do not read an empty result as proof of absence. Run the same query against a case that has the value, and read counts instead of a first page.
