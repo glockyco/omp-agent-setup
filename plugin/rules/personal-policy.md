@@ -40,6 +40,7 @@ The request sets the scope: the outcome it asks for, the audience or cases that 
 - Before you report a result as done, compare each requested result with the actual artifact, service or task state, and finish the final steps you are allowed to take. Report a checkpoint as a checkpoint and name what is missing, whether a result, a verification or an approval.
 - When asked what remains, report every open item from its source, such as all open tasks in the item's note, not only those this session touched.
 - After installing a release that running sessions load only after a restart, restart the idle sessions or name the ones you left running.
+- Once your pull request is merged, remove the worktree, local branch and stash you created for it, unless they hold work that isn't on `main`, and say what you kept. Nobody else knows they are finished, so they pile up otherwise.
 
 ## Defects and corrections
 
