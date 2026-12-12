@@ -195,32 +195,6 @@
         }
       );
 
-      devShells = forAllSystems (
-        system:
-        let
-          pkgs = nixpkgs.legacyPackages.${system};
-        in
-        {
-          default = pkgs.mkShellNoCC {
-            packages = [
-              pkgs.bun
-              pkgs.nodejs_24
-              pkgs.git
-              pkgs.lefthook
-              self.packages.${system}.openspec
-            ];
-
-            # Installing is idempotent, so it is safe on every entry. The guard
-            # keeps it quiet outside a work tree.
-            shellHook = ''
-              if [ -d .git ]; then
-                lefthook install >/dev/null
-              fi
-            '';
-          };
-        }
-      );
-
       formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-tree);
     };
 }
