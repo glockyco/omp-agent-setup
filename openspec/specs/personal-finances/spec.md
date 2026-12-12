@@ -8,7 +8,7 @@ Guide personal finance workflows without shipping private records or substitutin
 
 ### Requirement: Personal finance skill
 
-The plugin SHALL ship a discoverable `finances` skill for monthly close, YNAB imports, invoice collection, Arbeitnehmerveranlagung and contract or insurance reviews. The skill SHALL direct agents to the private YNAB workspace for operating instructions and tax records and to the Finances vault note for plans, decisions and deadlines. The public skill SHALL NOT contain private financial records or credentials.
+The plugin SHALL ship a discoverable `finances` skill whose description names the personal monthly close, YNAB imports, tax invoices, Arbeitnehmerveranlagung and reviews of personal contracts, insurance or the Pensionskonto. It SHALL direct agents to the private YNAB workspace for instructions and tax records and to the Finances vault note for plans, decisions and deadlines. The public skill SHALL NOT contain private financial records or credentials.
 
 #### Scenario: Discover the finance workflow
 
@@ -20,7 +20,7 @@ The plugin SHALL ship a discoverable `finances` skill for monthly close, YNAB im
 - **WHEN** the agent is asked to close the month or import bank statements
 - **THEN** the skill directs the agent to read the private monthly close instructions before acting
 - **AND** it requires the person to approve bank login in the bank app and leaves imported rows unapproved in YNAB
-- **AND** it directs web sign-ins to the Tern browser and requires tokens and passwords to be passed as vault files without printing them
+- **AND** it directs web sign-ins to the Tern browser without repeating the `vault` tool's credential delivery instructions
 
 #### Scenario: Prepare tax evidence
 
@@ -31,7 +31,7 @@ The plugin SHALL ship a discoverable `finances` skill for monthly close, YNAB im
 
 #### Scenario: Run the yearly review
 
-- **WHEN** the agent needs to review contracts, insurance policies or the Pensionskonto
+- **WHEN** the agent needs to review personal contracts, insurance policies or the Pensionskonto
 - **THEN** the skill points to the Yearly review section in the private YNAB workspace README
 
 ### Requirement: Private finance workspace selection

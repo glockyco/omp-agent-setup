@@ -131,7 +131,8 @@ Every vault failure SHALL state the failed condition and a specific safe next st
 #### Scenario: SCCH server cannot be reached
 
 - **WHEN** a Bitwarden operation reports a network failure for `scch`
-- **THEN** the error names the SCCH network or FortiClient VPN requirement and says to connect and retry or use `private` for personal and university accounts
+- **THEN** the error names the SCCH network or FortiClient VPN requirement and points to the Tern skill for the host that has the VPN
+- **AND** it says to retry from a host that reaches the server or use `private` for personal and university accounts, because the Mac has no VPN to connect
 
 #### Scenario: Master-password input does not decrypt the vault
 
@@ -205,9 +206,9 @@ The `vault` tool description SHALL state that the tool only reads from Bitwarden
 #### Scenario: Save or change a Bitwarden entry
 
 - **WHEN** an agent reads the tool description before saving or changing a Bitwarden entry
-- **THEN** the description directs it to open vault.bitwarden.com in a Tern browser tab and ask the person to sign in there, because the Bitwarden extension in their Chrome blocks the connection to the web vault tab
+- **THEN** the description directs it to open vault.bitwarden.com in a Tern browser tab and ask the person to sign in there, to avoid a conflict with the Bitwarden extension in the relay browser
 - **AND** it directs the agent to create the entry or use the page's own search to find the existing entry and edit it there, filling secret fields from files so values never enter the conversation
-- **AND** it directs the agent not to reload or navigate that tab because reloading locks the web vault
+- **AND** it directs the agent to keep the tab on the web vault because reloading locks it
 
 ### Requirement: Scoped vault runtime state
 
@@ -226,3 +227,13 @@ The plugin SHALL keep vault profiles, approvals, cached unlock keys, `bw` data a
 - **THEN** it verifies vault tool registration from the installed cache without a real vault or provider credential
 - **AND** every vault state path stays within the redirected disposable home
 - **AND** absence or damage of the vault extension fails the gate
+
+### Requirement: File-aware secret delivery
+
+The `vault` tool description SHALL direct agents to pass a delivered file to a client that reads it, such as a password-file option, a header file or a dotenv loader, and SHALL NOT suggest expanding the file into a command argument, because process arguments are visible to other processes and logs.
+
+#### Scenario: Use an API key with a command-line client
+
+- **WHEN** an agent has a delivered key file and a command that needs the key
+- **THEN** the description directs it to a client option that reads the file
+- **AND** it does not suggest command substitution such as `$(cat PATH)`
