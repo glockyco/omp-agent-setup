@@ -1,6 +1,6 @@
 ---
 name: tern
-description: Check or use the Mac, Korolev or the personal Windows desktop, including their desktop sessions and any configured browser relay. Hand off a sign-in or CAPTCHA, or create, observe or close a Tern session, such as a fresh OMP session for a check. Also for commands that need the Mac's desktop session, such as `gh`, Git over HTTPS or a plugin upgrade.
+description: Check or use the Mac, Korolev or the personal Windows desktop, including their desktop sessions and any configured browser relay. Hand off a sign-in or CAPTCHA, or create, observe or close a Tern session, such as a fresh OMP session for a check. Also for commands that need a host's desktop session, such as `gh`, Git over HTTPS or a plugin upgrade on the Mac, or `glab` on Korolev.
 ---
 
 # Tern
@@ -25,6 +25,8 @@ Korolev accepts SSH only while it's on the SCCH network or connected to the Fort
 For work on another host, use SSH to start a session in that host's Tern daemon instead of running the program with `ssh -t` in a local pane. This puts the program in the destination host's desktop session, where `gh` and Git over HTTPS on the Mac can read the login keychain. A command run over plain SSH sees neither the keychain nor the desktop, so its result doesn't show what the desktop session can do.
 
 On Korolev, Git over HTTPS works over plain SSH, but sshd's RedirectionGuard rejects every path through a link the user created. So OMP commands that load plugins, `bun` from WinGet and Git hooks that run tools from a Bun `node_modules` fail there. Run them in a Tern session on Korolev, as [Korolev's remote-access runbook](https://github.com/glockyco/nix-config/blob/main/docs/operations/korolev-remote-access.md) describes.
+
+`glab`, GitLab's command-line tool, is how agents work with merge requests, pipelines, job logs and issues on SCCH GitLab. It is installed on Korolev only, because the Mac has no route to SCCH GitLab. It keeps its sign-in in Windows' credential store, which programs started over plain SSH can't use, so run it in a Tern session on Korolev while Korolev is on the SCCH network or its VPN.
 
 ## Browsers and sign-in
 
