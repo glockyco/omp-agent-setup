@@ -127,7 +127,7 @@ Every tool result and resource that contains mail text SHALL mark that text as e
 
 ### Requirement: Unreachable backends
 
-When a backend cannot be reached, the server SHALL return the results of the other backends and name the unreachable one, the reason and the route that still works.
+When a backend cannot be reached or fails, the server SHALL return the results of the other backends and name each failed one, the reason and the route that still works. The search description SHALL tell agents that matches from another backend or a `No matches.` heading do not show that the failed backend was searched, so they check its status before reporting that a mail does not exist.
 
 #### Scenario: Korolev is off
 
@@ -143,6 +143,11 @@ When a backend cannot be reached, the server SHALL return the results of the oth
 
 - WHEN an agent searches on Korolev while classic Outlook is closed and the Mac is off
 - THEN the `scch` backend still answers without opening Outlook
+
+#### Scenario: One backend fails
+
+- **WHEN** a requested backend failed and the result otherwise shows matches or `No matches.`
+- **THEN** the agent reports that backend's mail as unchecked instead of reporting that no such mail exists
 
 ### Requirement: Mail rule names the server
 
@@ -185,7 +190,7 @@ The always-applied mail rule SHALL direct agents to use only the `mail` server t
 
 ### Requirement: Replace a draft
 
-`draft` SHALL take the id of an earlier draft to replace. It SHALL save the new draft first and then move the earlier one to the deleted mail folder of its mailbox, Deleted Items for SCCH and Trash for Fastmail, so that Drafts holds one copy. When the id names no unsent mail in the Drafts folder of the new draft's mailbox, `draft` SHALL save nothing and say why.
+`draft` SHALL take the id of an earlier draft to replace. When the id names no unsent mail in the Drafts folder of the new draft's mailbox, `draft` SHALL save nothing and say why. Otherwise it SHALL save the new draft first, then move the earlier one to the deleted mail folder of its mailbox, Deleted Items for SCCH and Trash for Fastmail, and report whether the earlier draft moved, stayed in Drafts or could not be confirmed.
 
 #### Scenario: Revise a draft
 
@@ -203,6 +208,12 @@ The always-applied mail rule SHALL direct agents to use only the `mail` server t
 
 - **WHEN** an agent drafts a Fastmail reply with the id of the Fastmail draft it saved before
 - **THEN** Fastmail's Drafts holds the new draft and the earlier one is in Trash
+
+#### Scenario: The earlier draft cannot be moved
+
+- **WHEN** the new draft saves but moving the earlier one fails or cannot be confirmed
+- **THEN** the result names the new draft as saved and the earlier move as failed or unconfirmed
+- **AND** the agent checks Drafts before saving or discarding again
 
 ### Requirement: Discard a draft
 

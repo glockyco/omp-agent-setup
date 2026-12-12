@@ -134,19 +134,19 @@ Generated archive instructions, including router fallbacks, SHALL stop before ch
 
 ### Requirement: Truthful transferred task records
 
-The always-applied personal policy SHALL require recording a transfer and its destination in `tasks.md` before archiving an OpenSpec change whose remaining tasks moved to another change or repository. It SHALL require converting transferred tasks to plain bullets rather than leaving unchecked tasks or marking unperformed work complete.
+The generated archive workflow SHALL require recording a transfer and its destination in `tasks.md` before archiving an OpenSpec change whose remaining tasks moved to another change or repository. It SHALL require converting transferred tasks to plain bullets rather than leaving unchecked tasks or marking unperformed work complete. The rule lives in the archive workflow, because only archiving needs it.
 
 #### Scenario: Archive transferred work
 
 - **WHEN** remaining tasks moved to another change or repository
-- **THEN** the personal policy directs the agent to record the transfer and destination in `tasks.md` before archiving
+- **THEN** the archive workflow directs the agent to record the transfer and destination in `tasks.md` before archiving
 - **AND** transferred tasks become plain bullets without claiming completion
 
 #### Scenario: Observe installed archive guidance
 
-- **WHEN** a fresh OMP session loads the manager-installed personal plugin
-- **THEN** the system prompt includes the transfer-record and plain-bullet instruction
-- **AND** the installed-release gate rejects a candidate that omits this instruction while retaining the rest of the personal policy
+- **WHEN** a fresh OMP session loads the archive workflow from the manager-installed personal plugin
+- **THEN** the workflow includes the transfer-record and plain-bullet instruction
+- **AND** `bun run check:openspec-adapters` fails when the generated workflow lacks it
 
 ### Requirement: Project lifecycle actions are not part of installed workflows
 
@@ -177,3 +177,18 @@ Before scaffolding, proposal and authorized explore capture SHALL obtain project
 - **WHEN** someone asks to create a change in a selected store
 - **THEN** the workflow reads creation instructions with that store's flags and checks the resolved root before scaffolding
 - **AND** it applies the returned project context without writing outside the approved planning scope
+
+### Requirement: Artifacts change with the code
+
+The generated apply workflow SHALL direct agents to update the proposal, design, specs or tasks in the same change as the code when implementation or live data shows them wrong, and to name the evidence. It SHALL pause for the user only when the correction changes the requested outcome or a choice the user made, because artifacts record the current understanding of the system, as tests do.
+
+#### Scenario: Implementation contradicts the design
+
+- **WHEN** an agent implementing a change finds that live data defeats a design choice and a correction keeps the requested outcome
+- **THEN** the apply workflow directs it to change the design and spec together with the code and to name the evidence
+- **AND** it continues without asking
+
+#### Scenario: The correction changes an approved choice
+
+- **WHEN** the correction would change what the user asked for or a choice the user made
+- **THEN** the apply workflow directs the agent to show the evidence and the proposed change and to ask
