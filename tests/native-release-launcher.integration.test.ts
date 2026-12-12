@@ -7,7 +7,6 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
-	rmSync,
 	symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +18,7 @@ import {
 	checkOmpVersion,
 	cleanupReleaseOmp,
 	isolatedEnvironment,
+	removeReleaseScratch,
 	setupReleaseOmp,
 } from "../scripts/setup-release-omp.ts";
 
@@ -79,8 +79,8 @@ beforeAll(async () => {
 	});
 }, 120000);
 
-afterAll(() => {
-	if (root) rmSync(root, { recursive: true, force: true });
+afterAll(async () => {
+	if (root) await removeReleaseScratch(root);
 }, 30000);
 
 function fixture() {
@@ -102,7 +102,7 @@ async function withFixture(run: (value: ReturnType<typeof fixture>) => Promise<v
 	try {
 		await run(value);
 	} finally {
-		rmSync(value.root, { recursive: true, force: true });
+		await removeReleaseScratch(value.root);
 	}
 }
 

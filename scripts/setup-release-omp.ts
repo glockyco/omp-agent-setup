@@ -28,6 +28,25 @@ export function canonicalScratchRoot(root: string): string {
 	return realpathSync.native(root);
 }
 
+/** Remove owned native scratch after its children have exited. */
+export async function removeReleaseScratch(root: string): Promise<void> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			await rm(root, { recursive: true, force: true });
+			return;
+		} catch (error) {
+			if (
+				process.platform !== "win32" ||
+				(error as NodeJS.ErrnoException).code !== "EBUSY" ||
+				attempt > 3
+			)
+				throw error;
+			// Bun 1.4.5 accepts rm's retry options but does not honor them.
+			await Bun.sleep(attempt * 100);
+		}
+	}
+}
+
 /** Both setup and version probes stay outside host/Tern state. */
 export async function isolatedEnvironment(
 	root: string,
@@ -116,7 +135,7 @@ export async function cleanupReleaseOmp(root: string): Promise<void> {
 		(await readFile(join(root, marker), "utf8")) !== "personal release OMP scratch\n"
 	)
 		throw new Error("refusing cleanup of an unowned OMP setup root");
-	await rm(root, { recursive: true, force: true });
+	await removeReleaseScratch(root);
 }
 
 /** Download only the selected official release asset; no installer or host PATH writes. */
@@ -176,7 +195,7 @@ export async function setupReleaseOmp(
 		await checkOmpVersion(binary, env, pin.tag);
 		return { root, binary };
 	} catch (error) {
-		await rm(root, { recursive: true, force: true });
+		await removeReleaseScratch(root);
 		throw error;
 	}
 }
