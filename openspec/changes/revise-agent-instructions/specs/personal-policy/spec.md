@@ -23,6 +23,20 @@ The always-applied personal policy SHALL state what agents do without asking: in
 - **WHEN** a step publishes, deploys, sends, pays or changes shared or live state that a workflow or repository marks as needing approval
 - **THEN** the policy directs the agent to prepare and verify the step and ask for that approval before taking it
 
+### Requirement: Scope of autonomous work
+
+The personal policy SHALL use the requested outcome, the affected audience or cases and the current phase to define what is in scope. Agents SHALL check the affected cases before calling a local change sufficient, because fixing one case can leave the requested result unmet.
+
+#### Scenario: A fix covers one of several surfaces
+
+- **WHEN** a requested change affects several pages, hosts or audiences and the agent has changed one of them
+- **THEN** the policy directs the agent to check the others before reporting the request as done
+
+#### Scenario: The work is still about understanding
+
+- **WHEN** the person is still exploring a problem and has not asked for a change
+- **THEN** the policy directs the agent to report findings and options instead of acting on one of them
+
 ### Requirement: Continue from settled decisions
 
 The personal policy SHALL direct agents continuing earlier work to read the current artifact and its plan or handoff, and when those do not settle a question, the OMP history of the host that ran the work, before reopening a decision or reporting what remains. Agents SHALL carry the latest explicit answer forward within its scope, because the person should only resolve what is still open.
@@ -32,14 +46,28 @@ The personal policy SHALL direct agents continuing earlier work to read the curr
 - **WHEN** a question the agent would ask was answered in an earlier session on either host
 - **THEN** the policy directs the agent to find and apply that answer instead of asking again
 
+### Requirement: Settled intent over a failing implementation
+
+Agents SHALL report a material conflict when observed behavior defeats the purpose of a settled plan or spec. They SHALL continue the authorized work and ask for approval before changing the settled scope or outcome, because recovering a decision does not mean defending an implementation that fails its purpose.
+
+#### Scenario: Live data contradicts a spec's choice
+
+- **WHEN** a spec prescribes a field or method and live data shows that it misidentifies what the spec was meant to identify
+- **THEN** the agent reports the conflict with the evidence and proposes the change instead of keeping the choice because the spec names it
+
 ### Requirement: Close out against the actual state
 
-Before reporting completion or listing what remains, agents SHALL compare each requested result with the actual artifact, service or task state, finish the workflow's final steps and list open work from its authoritative source in full. They SHALL report a checkpoint as a checkpoint and name what blocks each unfinished result.
+Before reporting completion, agents SHALL compare every requested result with the actual artifact, service or task state and finish the authorized final steps. They SHALL report a checkpoint as a checkpoint and name any missing result, verification or approval. When asked what remains, they SHALL report open work from its authoritative source within the requested scope.
 
 #### Scenario: Asked what is left
 
 - **WHEN** the person asks what is left on an item that has a vault note
 - **THEN** the policy directs the agent to list every open task in that note, not only the ones the session touched
+
+#### Scenario: An upgrade needs running sessions restarted
+
+- **WHEN** an agent installs a plugin release that running sessions only load after a restart
+- **THEN** it restarts the idle sessions or names the ones it left running before reporting the release as in effect
 
 ### Requirement: Fix the shared cause
 
