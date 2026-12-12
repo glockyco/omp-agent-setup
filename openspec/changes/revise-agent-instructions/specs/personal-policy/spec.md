@@ -87,7 +87,7 @@ For a defect or a correction that could recur, the personal policy SHALL direct 
 
 ### Requirement: Reproduce and check a code defect
 
-For a defect in code, the personal policy SHALL direct agents to add a test that reproduces the reported case and fails without the fix. After the fix, agents SHALL run that test, the page or command where the person saw the defect and the other callers of the changed code, because reasoning about a fix does not show what the person sees.
+The personal policy SHALL point to a `fix-defects` skill for defects in code. The skill's description SHALL match a request to fix a reported bug, wrong output or failure. The skill SHALL direct agents to add a test that reproduces the reported case and fails without the fix, and after the fix to run that test, the page or command where the person saw the defect and the other callers of the changed code, because reasoning about a fix does not show what the person sees.
 
 #### Scenario: A reported defect in shared code
 

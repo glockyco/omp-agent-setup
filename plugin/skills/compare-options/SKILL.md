@@ -30,7 +30,7 @@ Draft two or three options plus the current text, if any. Check the project's te
 
 Check each option against project rules and approved wording. Say what decides between the options, mark a recommendation with a reason and offer "None of these". Use `skill://persona-trials` before approval when a candidate changes what someone must do, such as adding an install step. Fix or report trial defects before review. Trial findings inform the comparison but do not settle the choice.
 
-Put the decision, relevant context and options where the recipient can review them in Plannotator. Use `skill://compare-options/references/question-card.md`. Name the decision, options and recommendation beside the review link.
+Put the decision, relevant context and options where the recipient can review them in Plannotator. Use `skill://question-cards`. Name the decision, options and recommendation beside the review link.
 
 Apply only what the answer approves and verify it in the actual host. If a fact or trial changes an approved choice materially, reopen the decision in Plannotator before applying the changed version. If the answer rejects the options, address what it names and check nearby content for the same problem. Keep what is already approved and leave earlier rounds out of the new review.
 
