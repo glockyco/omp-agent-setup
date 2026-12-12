@@ -27,14 +27,16 @@ None.
 
 - `personal-policy`: adds the autonomy contract and its scope, continuity, specs that evolve with the system, closeout and shared-cause rules, and the managed working style that replaces the unmanaged `RULES.md`.
 - `tern-sessions`: completes the host and sign-in map around the shipped Korolev network requirement.
-- `comparison-review`: the comparison triggers at the proposed edit, and question cards must be answerable on their own and reachable in Plannotator.
+- `comparison-review`: the comparison triggers at the proposed edit, the always-applied pointer moves into the personal policy, game behavior evidence moves to the game projects' rules, and question cards must be answerable on their own and reachable in Plannotator.
 - `writing-rules`: plain prose starts from the reader, defines mannered prose, keeps uncertainty that changes the reader's decision, links maintained references the agent uses to judge its own text, and leaves genre examples to the skills that own them.
 - `structured-commit`: external repositories' commit and release authorization takes precedence over autonomous checkpoints.
+- `openspec-workflow`: the archive transfer rule moves from the personal policy into the archive workflow, and the apply workflow updates artifacts together with the code when they turn out wrong.
+- `personal-finances`: the finance skill names its personal workflows specifically and leaves credential delivery to the `vault` tool.
 - `notes-handoff`: names the Workbench actions that can write notes, keeps model reads separate from collection, and gives backup one owner.
 - `mail-access`: tells agents what a failed mailbox search and a partly completed draft replacement leave unverified.
 
 ## Impact
 
-- `omp-agent-setup`: `plugin/rules/*`, `plugin/skills/{tern,compare-options,commit-policy,notes,finances,weekly-review,persona-trials,research-evidence,research-paper-writing}`, `plugin/extensions/vault.ts`, `plugin/mail/server.py`, `scripts/openspec-skill-policy.ts`, specs, version bump.
+- `omp-agent-setup`: `plugin/rules/*` (with `compare-options.md` merged into the personal policy), `plugin/skills/{tern,compare-options,commit-policy,notes,finances,weekly-review,persona-trials,research-evidence,research-paper-writing}`, `plugin/extensions/vault.ts`, `plugin/mail/server.py`, `scripts/openspec-skill-policy.ts` and the generated OpenSpec skills, `host/agents/writer.md`, specs, version bump.
 - Hosts: `~/.omp/agent/RULES.md` on the Mac is removed after the plugin carries its content. The writer agent definition becomes versioned. `modelRoles.smol` on both hosts becomes Claude Haiku 5.5.
 - Other repositories, each in its own commit or pull request: `omp-booking`, `obsidian-workbench`, `ynab-private`, `nix-config`, the `notes` vault (`Conventions.md`, `Weekly review.md`, `Booking.md`), and the AGENTS.md and `.omp/rules` files of the project repositories on both hosts.

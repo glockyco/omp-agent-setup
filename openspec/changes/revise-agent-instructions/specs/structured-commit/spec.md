@@ -1,5 +1,17 @@
 # Spec Delta
 
+## MODIFIED Requirements
+
+### Requirement: Foreign repository message guidance
+
+The commit policy SHALL have agents use a foreign project's CONTRIBUTING, AGENTS.md, pull request template and recent history for commit subjects and pull request titles and bodies. Causal commit bodies and explicit push authorization still apply. Atomic checkpoints apply where the project lets agents commit without a request.
+
+#### Scenario: Prepare a contribution to another project
+
+- **WHEN** a foreign project uses a non-Conventional subject and a pull request template
+- **THEN** the agent follows its documented subject, title and body conventions instead of imposing the personal grammar
+- **AND** the agent prepares an atomic commit with a causal body where the project allows it and does not push without a request
+
 ## ADDED Requirements
 
 ### Requirement: External repository authorization

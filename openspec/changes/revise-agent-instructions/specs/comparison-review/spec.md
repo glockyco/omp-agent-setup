@@ -1,5 +1,52 @@
 # Spec Delta
 
+## MODIFIED Requirements
+
+### Requirement: Compare options rule
+
+The always-applied personal policy SHALL carry a one-line pointer to `compare-options` for unsettled visible wording and design choices, instead of a separate rule file. The pointer SHALL keep variants in a private preview until the choice is approved. The skill SHALL own the examples, including project posts and text within other or delegated work.
+
+#### Scenario: Load the rule
+
+- **WHEN** OMP starts a session or subagent with the manager-installed personal plugin in any working directory
+- **THEN** the system prompt carries the personal policy's pointer to `compare-options`
+
+#### Scenario: Write a gallery item
+
+- **WHEN** an agent drafts a gallery item about a game project and its wording is an unsettled choice
+- **THEN** the pointer directs it to the `compare-options` skill before changing the version that will ship
+
+#### Scenario: Write a post about another project
+
+- **WHEN** an agent drafts a post about a non-game project and its framing is unsettled
+- **THEN** the pointer directs it to the `compare-options` skill before changing the version that will ship
+
+### Requirement: Compare options skill
+
+The plugin SHALL ship `compare-options` for unsettled visible wording and design choices that materially affect what readers see, understand or do. Ordinary drafting, applying exact approved text and deterministic corrections SHALL NOT require a comparison. The skill SHALL offer a short path for small wording choices and a full path for larger ones. How a project establishes facts about a game's behavior belongs to that project's repository rules, not to this skill.
+
+#### Scenario: Discover the skill
+
+- **WHEN** OMP starts with the manager-installed personal plugin in any working directory
+- **THEN** the `compare-options` skill is discoverable
+
+#### Scenario: Word text inside other work
+
+- **WHEN** an agent must choose materially different player-facing wording while fixing a known issue
+- **THEN** it presents options with a recommendation in Plannotator before changing the version that will ship
+
+#### Scenario: A typo has one clear fix
+
+- **WHEN** an agent corrects a typo without changing meaning or layout
+- **THEN** the skill does not require opening a comparison
+
+#### Scenario: Full review before publication
+
+- **WHEN** a comparison covers more than one sentence, a layout change, a visual design choice or a post about a project
+- **THEN** the skill directs the agent to use the full path rather than the short wording path
+- **AND** the final choice comes from the person, not a model reviewer
+- **AND** the comparison shows two to four distinct options, the current version if one exists, a way to reject all options and a reasoned recommendation
+
 ## ADDED Requirements
 
 ### Requirement: Comparison at the proposed edit
