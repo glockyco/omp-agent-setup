@@ -100,3 +100,18 @@ When a decision, approval or answer needs the person, the agent SHALL open its c
 
 - **WHEN** the person says they see no open review for a decision the agent is waiting on
 - **THEN** the agent lists its open reviews, reopens the card or opens a new one, and names its link and the decision it holds
+
+### Requirement: Question cards held in the main session
+
+The plugin SHALL hold the main session to question cards, because agents skip the card for questions they judge small. A reply that asks the person something in a turn that opened no Plannotator review SHALL continue the turn once with a reminder, and the main session's ask tool SHALL be refused.
+
+#### Scenario: A question in the reply
+
+- **WHEN** the main session's last reply asks the person something and its turn opened no Plannotator review
+- **THEN** the turn continues once with a reminder to ask through a question card, or to end the turn when the question already waits in an open card
+- **AND** the stop after that continuation ends the turn
+
+#### Scenario: The ask tool
+
+- **WHEN** the main session calls the ask tool
+- **THEN** the call is refused with the route to a question card
