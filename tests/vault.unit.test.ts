@@ -826,7 +826,7 @@ describe("errors and lifecycle", () => {
 					: ["Bitwarden EU (vault.bitwarden.eu)", "me@example.org", MASTER];
 			await expect(call({ action: "search", vault }, scriptedContext(answers).ctx)).rejects.toThrow(
 				vault === "scch"
-					? /SCCH network or FortiClient VPN.*retry this vault call.*private vault for personal and university/
+					? /SCCH network or its FortiClient VPN.*skill:\/\/tern.*Retry this vault call from a host that reaches it.*private vault for personal and university/
 					: /server could not be reached.*network connection.*retry this vault call/,
 			);
 		}
