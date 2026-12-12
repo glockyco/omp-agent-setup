@@ -14,6 +14,7 @@ Read `Monthly close` in that checkout's README before the monthly close. For the
 
 Use `tax/<year>.md` for the year's tax tracker and `policy/` for its mapping in that workspace. Use `skill://notes` to consult the `Finances` topic note for plans, decisions and deadlines.
 
-- Ask the person to approve bank login in the bank app. Sign in to web accounts in the Tern browser. Leave imported YNAB rows unapproved for the person's review.
+- Get emailed invoices, attachments and login codes through the `mail` server's tools.
+- Ask the person to approve bank login in the bank app and to allow a Google Drive reconnection when Drive asks for consent. Sign in to web accounts in the Tern browser. Leave imported YNAB rows unapproved for the person's review.
 - Ask whether a new payee or a one-off transaction of 50 EUR or more is tax-relevant.
 - Base deductible shares on measured use, not guesses. Record the method next to the evidence.
