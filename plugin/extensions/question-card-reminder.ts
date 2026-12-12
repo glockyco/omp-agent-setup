@@ -1,7 +1,7 @@
 import type { ExtensionAPI, SessionMessage } from "@oh-my-pi/pi-coding-agent";
 
 const SKILL = "skill://question-cards";
-export const REMINDER = `Your reply asks the person something in chat. Ask it through a Plannotator question card as ${SKILL} describes, then end the turn. If the question already waits in an open card, end the turn. If Plannotator cannot open, say so and name the card file.`;
+export const REMINDER = `Your last reply may ask the person for something, because it contains wording such as a question mark or "tell me which". If it waits for their answer, decision or approval, ask for that through a Plannotator question card as ${SKILL} describes, then end the turn. If it waits for nothing, or the question already waits in an open card, end the turn. Don't turn a decision you already made into a question. If Plannotator cannot open, say so and name the card file.`;
 export const ASK_REFUSAL = `Ask the person through a Plannotator question card as ${SKILL} describes, not through the ask tool. If Plannotator cannot open, ask in chat and name the card file.`;
 
 const QUESTION = /\?(?=\s|$|["')\]*_])/;
@@ -10,8 +10,8 @@ const REQUEST = new RegExp(
 	`\\b(?:${[
 		"tell me",
 		"let me know",
-		"say (?:so|which|whether|if|what|how|when)",
-		"if you(?:['’]d| would) rather",
+		"say so",
+		"(?:if|unless) you(?:['’]d| would) rather",
 		"(?:if|unless) you(?:['’]d)? prefer",
 		"unless you (?:want|say)",
 		"if (?:that|this) works for you",
@@ -30,19 +30,24 @@ const REQUEST = new RegExp(
 	].join("|")})\\b`,
 	"i",
 );
+// "Say which" asks only as an instruction to the person, not in "I can't say whether".
+const SAY =
+	/(?:^|[.!?:;,]\s+|[-*]\s+|\b(?:just|please)\s+)say (?:which|whether|if|what|how|when)\b/im;
 
 /**
  * Whether text the person reads asks them something: a question mark that ends a sentence, or a
- * request or offer such as "tell me which" or "if you'd rather". Code, quotations, headings, table
- * rows and links are left out, because their question marks are not addressed to the person.
+ * request or offer such as "tell me which" or "if you'd rather". Code, quotations, quoted text,
+ * headings, table rows and links are left out, because their question marks are not addressed to
+ * the person.
  */
 export function asksInChat(text: string): boolean {
 	const prose = text
 		.replace(/```[\s\S]*?```/g, " ")
 		.replace(/`[^`\n]*`/g, " ")
 		.replace(/^(?:>|#{1,6}\s|\s*\|).*$/gm, " ")
-		.replace(/\bhttps?:\/\/\S+/g, " ");
-	return QUESTION.test(prose) || REQUEST.test(prose);
+		.replace(/\bhttps?:\/\/\S+/g, " ")
+		.replace(/"[^"\n]*"|“[^”\n]*”/g, " ");
+	return QUESTION.test(prose) || REQUEST.test(prose) || SAY.test(prose);
 }
 
 /** True when a call in the message opened a Plannotator review, directly or as a command. */
