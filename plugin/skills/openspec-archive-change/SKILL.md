@@ -69,6 +69,8 @@ Do not execute project-configured lifecycle actions. Ignore `lifecycle` and `lif
 
    Calculate the incomplete count as `totalTasks - completedTasks`. If it is positive, report that count and stop before syncing specs or archiving. Do not ask for an override. The CLI counts tasks across the schema's tracked files. Do not infer completion from artifact status or a missing `tasks.md`.
 
+   If the remaining tasks moved to another change or repository, record the transfer and its destination in `tasks.md` and turn the transferred tasks into plain bullets, then run the lookup again. Do not tick them, because ticking would claim work this change did not do, and archive validation and CI reject unchecked tasks in archived changes.
+
    Once the count is zero, use `openspec status --change "<name>" --json` with the selected-root flags. List any artifacts that are neither done nor skipped and ask for confirmation before proceeding with incomplete artifacts.
 
    When archive is authorized, run `openspec archive "<name>" --json` with the same selected-root flags. If it reports `archive_confirmation_required` for spec updates, confirm that the user authorized applying them, then rerun the task lookup and check. Only if the count is still zero, rerun with `--yes` for the confirmed spec updates. Never use or suggest `--yes` for an incomplete-task diagnostic. For any other failure, report the CLI diagnostic and stop. Let the CLI apply deltas and move the change. Do not merge specs or move it by hand. On success, report the schema from status and the archive path and spec updates from the CLI result.

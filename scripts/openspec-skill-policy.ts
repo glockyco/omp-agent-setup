@@ -81,6 +81,8 @@ const archiveSteps = `Use the current \`openspec list --json\` result for the se
 
 Calculate the incomplete count as \`totalTasks - completedTasks\`. If it is positive, report that count and stop before syncing specs or archiving. Do not ask for an override. The CLI counts tasks across the schema's tracked files. Do not infer completion from artifact status or a missing \`tasks.md\`.
 
+If the remaining tasks moved to another change or repository, record the transfer and its destination in \`tasks.md\` and turn the transferred tasks into plain bullets, then run the lookup again. Do not tick them, because ticking would claim work this change did not do, and archive validation and CI reject unchecked tasks in archived changes.
+
 Once the count is zero, use \`openspec status --change "<name>" --json\` with the selected-root flags. List any artifacts that are neither done nor skipped and ask for confirmation before proceeding with incomplete artifacts.
 
 When archive is authorized, run \`openspec archive "<name>" --json\` with the same selected-root flags. If it reports \`archive_confirmation_required\` for spec updates, confirm that the user authorized applying them, then rerun the task lookup and check. Only if the count is still zero, rerun with \`--yes\` for the confirmed spec updates. Never use or suggest \`--yes\` for an incomplete-task diagnostic. For any other failure, report the CLI diagnostic and stop. Let the CLI apply deltas and move the change. Do not merge specs or move it by hand. On success, report the schema from status and the archive path and spec updates from the CLI result.`;
@@ -226,6 +228,18 @@ export function transformSkillMarkdown(file: string, source: string): string {
 			replace(
 				/^- Take lifecycle actions[^\n]+\n- Handle `lifecycle\.before`[^\n]+\n- What an action does[^\n]+\n/m,
 				"",
+			);
+			replace(
+				/^ {3}- Implementation reveals a design issue → suggest updating artifacts/m,
+				"   - Implementation or live data shows that an artifact is wrong and correcting it would change the requested outcome or a choice the user made → show the evidence and the proposed change, and ask",
+			);
+			replace(
+				/^- If implementation reveals issues, pause and suggest artifact updates/m,
+				"- Artifacts record the current understanding of the system. When implementation or live data shows the proposal, design, specs or tasks wrong, update them in the same change together with the code, as you would a test, and name the evidence. Pause only when the correction changes the requested outcome or a choice the user made",
+			);
+			replace(
+				/^- \*\*Allows artifact updates\*\*: If implementation reveals design issues, suggest updating artifacts - not phase-locked, work fluidly/m,
+				"- **Allows artifact updates**: Update artifacts with the code when implementation shows them wrong - not phase-locked, work fluidly",
 			);
 			break;
 		case "openspec-archive-change/SKILL.md":

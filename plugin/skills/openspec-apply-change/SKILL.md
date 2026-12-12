@@ -103,7 +103,7 @@ Do not execute project-configured lifecycle actions. Ignore `lifecycle` and `lif
 
    **Pause if:**
    - Task is unclear → ask for clarification
-   - Implementation reveals a design issue → suggest updating artifacts
+   - Implementation or live data shows that an artifact is wrong and correcting it would change the requested outcome or a choice the user made → show the evidence and the proposed change, and ask
    - A task needs work beyond what the spec and tasks describe, or you are tempted to drop, narrow, defer, or accept exceptions to specified behavior to make it fit → surface the added scope and ask; do not absorb it silently
    - Error or blocker encountered → report and wait for guidance
    - User interrupts
@@ -122,7 +122,7 @@ Report the change, schema and task count in plain sentences. If paused, explain 
 - Keep going through tasks until done or blocked
 - Always read context files before starting (from the apply instructions output)
 - If task is ambiguous, pause and ask before implementing
-- If implementation reveals issues, pause and suggest artifact updates
+- Artifacts record the current understanding of the system. When implementation or live data shows the proposal, design, specs or tasks wrong, update them in the same change together with the code, as you would a test, and name the evidence. Pause only when the correction changes the requested outcome or a choice the user made
 - Keep code changes minimal and scoped to each task
 - Update task checkbox immediately after completing each task
 - Pause on errors, blockers, or unclear requirements - don't guess
@@ -141,4 +141,4 @@ Report the change, schema and task count in plain sentences. If paused, explain 
 This skill supports the "actions on a change" model:
 
 - **Can be invoked anytime**: Before all artifacts are done (if tasks exist), after partial implementation, interleaved with other actions
-- **Allows artifact updates**: If implementation reveals design issues, suggest updating artifacts - not phase-locked, work fluidly
+- **Allows artifact updates**: Update artifacts with the code when implementation shows them wrong - not phase-locked, work fluidly
