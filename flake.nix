@@ -113,7 +113,7 @@
                   omp
                   pkgs.bun
                   pkgs.git
-                  pkgs.python3
+                  (pkgs.python3.withPackages (ps: [ ps.psutil ]))
                 ];
                 release = nixpkgs.lib.fileset.toSource {
                   root = ./.;
@@ -128,6 +128,8 @@
                 export HOME="$TMPDIR/home"
                 mkdir -p "$HOME"
                 export OMP_BIN=${nixpkgs.lib.getExe omp}
+                # Workers use the image behind the Nix launch wrapper.
+                export OMP_PROCESS_IMAGE=${omp}/lib/omp/omp
                 cd "$release"
                 python3 tests/release_gate.py
                 touch "$out"

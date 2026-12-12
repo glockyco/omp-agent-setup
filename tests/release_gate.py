@@ -90,7 +90,7 @@ def omp_binary():
     return binary
 
 
-WINDOWS_EXIT_TIMEOUT = 10
+PROCESS_EXIT_TIMEOUT = 10
 
 
 @contextmanager
@@ -126,7 +126,7 @@ def stop_windows_processes(targets):
             pending.append((pid, handle, None))
     # TerminateProcess returns before pending I/O has drained. The process
     # handle signals only when the kernel has finished terminating that process.
-    deadline = time.monotonic() + WINDOWS_EXIT_TIMEOUT
+    deadline = time.monotonic() + PROCESS_EXIT_TIMEOUT
     for pid, handle, error in pending:
         if not windows_exited(handle, deadline - time.monotonic()):
             if error is not None:
@@ -162,10 +162,8 @@ class WindowsProcesses:
     """One parent snapshot, with creation times read only for the PIDs asked about."""
 
     def __init__(self):
-        import psutil
         from psutil import _psplatform
 
-        self.psutil = psutil
         # Process.ppid() rebuilds the whole parent map on Windows for every call,
         # so reading it per process makes one snapshot quadratic in the process count.
         self.parents = _psplatform.ppid_map()
@@ -181,30 +179,6 @@ class WindowsProcesses:
 
     def children(self, parents):
         return [pid for pid, parent in self.parents.items() if parent in parents]
-
-    def profile_omp(self, executable, home):
-        """Find this profile's OMP images even after their launching parent has exited."""
-        for candidate in self.psutil.process_iter(["name"]):
-            name = candidate.info["name"]
-            if not name or name.casefold() != executable.name.casefold():
-                continue
-            try:
-                process = self.psutil.Process(candidate.pid)
-                try:
-                    image = Path(process.exe())
-                except self.psutil.AccessDenied:
-                    # The basename alone does not establish ownership.
-                    continue
-                if image != executable:
-                    continue
-                created = self.created(candidate.pid)
-                if created is None:
-                    continue
-                process_home = process.environ().get("HOME")
-                if process_home and Path(process_home) == home:
-                    yield process.pid, created
-            except self.psutil.NoSuchProcess:
-                continue
 
 
 class OwnedTree:
@@ -259,12 +233,50 @@ class OwnedTree:
                     time.sleep(grace)
 
 
+def profile_omp_processes(executable, home):
+    """Find this profile's OMP images even after their launching parent has exited."""
+    import psutil
+
+    name = executable.name.casefold()
+    for candidate in psutil.process_iter(["name"]):
+        candidate_name = candidate.info["name"]
+        if not candidate_name or candidate_name.casefold() != name:
+            continue
+        try:
+            process = psutil.Process(candidate.pid)
+            try:
+                image = Path(process.exe())
+            except psutil.AccessDenied:
+                # The basename alone does not establish ownership.
+                continue
+            if image != executable:
+                continue
+            process_home = process.environ().get("HOME")
+            if process_home and Path(process_home) == home and process.is_running():
+                yield process
+        except psutil.NoSuchProcess:
+            continue
+
+
 def stop_profile_omp(executable, home):
-    # OMP can start a breakaway daemon after the launch snapshot and exit
-    # before the shutdown snapshot. Its image and inherited fake HOME still
-    # identify it without relying on a dead parent's PID.
-    for pid, created in WindowsProcesses().profile_omp(executable, home):
-        OwnedTree(pid, created=created).stop(grace=0)
+    import psutil
+
+    workers = profile_omp_processes(executable, home)
+    if os.name == "nt":
+        for process in workers:
+            OwnedTree(process.pid, created=process.create_time()).stop(grace=0)
+        return
+
+    pending = []
+    for process in workers:
+        try:
+            process.kill()
+        except psutil.NoSuchProcess:
+            continue
+        pending.append(process)
+    deadline = time.monotonic() + PROCESS_EXIT_TIMEOUT
+    for process in pending:
+        process.wait(timeout=max(0, deadline - time.monotonic()))
 
 
 def stop_spawned_process(process, tree=None, grace=1.0):
@@ -374,7 +386,7 @@ class Profile:
             self.root = Path(os.path.realpath(self.root, strict=True))
             self._prepare()
         except BaseException:
-            self.close()
+            shutil.rmtree(self.root)
             raise
 
     def _prepare(self):
@@ -400,8 +412,9 @@ class Profile:
         self.lsp_log = self.root / "lsp.log"
 
     def close(self):
-        if os.name == "nt" and (binary := os.environ.get("OMP_BIN")):
-            stop_profile_omp(Path(binary).resolve(), self.root / "home")
+        if binary := os.environ.get("OMP_BIN"):
+            image = Path(os.environ.get("OMP_PROCESS_IMAGE", binary)).resolve()
+            stop_profile_omp(image, self.home)
         shutil.rmtree(self.root)
 
     def environment(self, path=None):
