@@ -46,14 +46,20 @@ The personal policy SHALL direct agents continuing earlier work to read the curr
 - **WHEN** a question the agent would ask was answered in an earlier session on either host
 - **THEN** the policy directs the agent to find and apply that answer instead of asking again
 
-### Requirement: Settled intent over a failing implementation
+### Requirement: Specs evolve with the system
 
-Agents SHALL report a material conflict when observed behavior defeats the purpose of a settled plan or spec. They SHALL continue the authorized work and ask for approval before changing the settled scope or outcome, because recovering a decision does not mean defending an implementation that fails its purpose.
+The personal policy SHALL treat a spec, plan or design as the current understanding of the system, not a fixed contract. When live data, changed circumstances or better project context show that it is wrong, agents SHALL update it in the same change as the code, the way they update a test, and ask only when the update changes the requested outcome or a choice the person approved.
 
 #### Scenario: Live data contradicts a spec's choice
 
 - **WHEN** a spec prescribes a field or method and live data shows that it misidentifies what the spec was meant to identify
-- **THEN** the agent reports the conflict with the evidence and proposes the change instead of keeping the choice because the spec names it
+- **THEN** the agent changes the spec together with the code and names the evidence
+- **AND** it does not keep the choice only because the spec names it
+
+#### Scenario: The fix changes an approved outcome
+
+- **WHEN** correcting a spec would change what the person asked for or a choice they approved
+- **THEN** the agent shows the evidence and the proposed change and asks before applying it
 
 ### Requirement: Close out against the actual state
 

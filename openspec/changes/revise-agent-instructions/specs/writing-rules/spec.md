@@ -43,3 +43,13 @@ The plain-prose rule SHALL describe the reader as someone who has not seen the w
 
 - **WHEN** the owner corrects the same kind of wording in review cards, correspondence or reader-facing copy again
 - **THEN** the agent adds a contrasting example to the skill or reference for that genre instead of a ban in the always-loaded rule
+
+### Requirement: References for judging text
+
+The plain-prose rule SHALL link a few maintained references the agent can use to judge its own text, such as Wikipedia's Signs of AI writing, and SHALL present them as aids for diagnosis, not as rules, because a living reference stays current with new models while a copied list goes stale.
+
+#### Scenario: Checking a draft before sending it
+
+- **WHEN** an agent finishes reader-facing text
+- **THEN** it rereads the text as the reader and may consult the linked references to find what reads as generic or mannered
+- **AND** it changes only what makes the text harder for that reader, not every pattern a reference lists
