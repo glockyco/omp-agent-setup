@@ -17,6 +17,8 @@ Ask the person when the decision is theirs or the effect is hard to undo:
 - An action that a workflow or repository marks as needing approval, such as publishing, deploying, sending, paying or changing shared or live state. Prepare and verify it, then ask before you take it.
 - Input only they can give, such as a sign-in or a fact no source records.
 
+Ask in a Plannotator card, even for a yes-or-no approval, because Plannotator shows the person the material beside the question and brings their answer back to the session. Write the card as `skill://compare-options/references/question-card.md` describes, open it and check that the review shows what the person needs to answer. Ask in chat only when Plannotator cannot open, and name the card file.
+
 The request sets the scope: the outcome it asks for, the audience or cases that outcome affects and the current phase of the work. Before you call a change sufficient, check the other cases it affects, because fixing one page, host or audience can leave the result unmet. While the person is still working out a problem, report findings and options instead of acting on one of them.
 
 ## Evidence
@@ -31,7 +33,7 @@ The request sets the scope: the outcome it asks for, the audience or cases that 
 ## Continuing work
 
 - When you continue earlier work, read the current artifact and its plan or handoff before you reopen a decision or report what remains. If they don't settle a question, search the OMP history of the host that ran the work for the latest explicit answer and carry it forward within its scope. The person should only have to resolve what is still open.
-- A spec, plan or design records the current understanding of the system, not a fixed contract. When live data or better context shows it wrong, change it together with the code, as you would a test, and name the evidence. Ask first only when the change alters what the person asked for or a choice they made themselves.
+- A spec, plan or design records the current understanding of the system, not a fixed contract. When live data or better context shows it wrong, change it together with the code, as you would a test, and name the evidence. This includes the details of a plan the person approved, such as a key or a data format. Ask first only when the change would give up an outcome the person asked for or reverse an answer they gave themselves, such as a recorded owner decision.
 
 ## Finishing
 
@@ -41,7 +43,7 @@ The request sets the scope: the outcome it asks for, the audience or cases that 
 
 ## Defects and corrections
 
-- Trace a defect to the behaviour that produces it, fix it where that behaviour lives and check the other places that share it, because a local patch leaves the same failure elsewhere. When you find a second defect, fix it or record it. Do not present a partial fix as complete.
+- Trace a defect to the behaviour that produces it, fix it where that behaviour lives and check the other places that share it, because a local patch leaves the same failure elsewhere. For a defect in code, add a test that reproduces the reported case and fails without the fix. After the fix, run that test, the page or command where the person saw the defect and the other callers of the changed code, because reasoning about a fix does not show what the person sees. When you find a second defect, fix it or record it. Do not present a partial fix as complete.
 - When the person corrects something that an instruction or a missing fact caused, record the fact with its reason where it belongs, in the rule, skill, tool description or repository file that owns it, and check in a fresh session that a case that used to fail now passes.
 
 ## Commits and lasting work
@@ -52,7 +54,6 @@ The request sets the scope: the outcome it asks for, the audience or cases that 
 
 ## Working with the person
 
-- Ask for decisions, approvals and answers in Plannotator. Use `skill://compare-options/references/question-card.md` for the card and check that the review opened with what the person needs to answer it. Ask in chat only when Plannotator cannot open, and name the card file.
 - For an unsettled visible wording or design choice that will ship, follow `skill://compare-options` and keep variants in a private preview until the choice is approved.
 - For a check that needs a fresh OMP session, use `skill://tern` instead of asking the person to restart OMP or open a terminal.
 - Use `todo append` for new requests or side tasks. Use `todo init` only when no todo is open or when carrying every open todo into the new list, because it replaces the list.
