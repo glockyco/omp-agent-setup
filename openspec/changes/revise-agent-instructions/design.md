@@ -2,7 +2,7 @@
 
 ## Context
 
-The audit behind this change read every instruction layer on both hosts and coded the owner's corrections from six weeks of transcripts. Its evidence, with session IDs and file lines, is summarized here only as far as it decides the approach.
+The audit behind this change read every instruction layer on both hosts and coded the owner's corrections from six weeks of transcripts. A follow-up on 2026-12-12 added the sessions since then and the instruction changes released in the meantime. Their evidence, with session IDs and file lines, is summarized here only as far as it decides the approach.
 
 Instruction layers today, in load order:
 
@@ -17,7 +17,9 @@ Instruction layers today, in load order:
 | Vault notes read by agents | On demand | `Conventions.md`, `Weekly review.md`, `Booking.md` |
 | Writer agent and `config.yml` | Per host | Mac only for the writer role |
 
-Recurring corrections, by number of sessions: loses the goal or scope (39), writes for itself instead of the reader (36), claims before checking (35), reopens settled decisions (24), hands back work it can do (22), misreads host, browser or sign-in state (20), reports done before closeout (17), patches symptoms (17), makes reviews hard to answer (12), changes unsettled work without approval (11).
+Recurring corrections, by number of sessions through 2026-12-12: loses the goal or scope (48), writes for itself instead of the reader (45), claims before checking (44), reopens settled decisions (29), hands back work it can do (29), misreads host, browser or sign-in state (24), patches symptoms (23), reports done before closeout (21), makes reviews hard to answer (20), changes unsettled work without approval (11). The follow-up found no new theme. Neither the logout correction nor the Korolev VPN correction recurred after its fix shipped, although no session on Korolev has met a down route since.
+
+Releases since the first audit already cover part of the plan: Personal 0.27.0 moved SCCH mail to Graph on both hosts and warns that a search can be incomplete, Personal 0.27.1 states Korolev's network requirement, Booking 0.11.3 and Workbench 0.30.2 changed how finished tasks are recorded, and the vault's conventions now keep a finished task's wording.
 
 ## Goals / Non-Goals
 
@@ -42,7 +44,7 @@ Four recent studies bear on how much to instruct and how to check it. None is ad
 | --- | --- | --- |
 | Freehand, Microsoft Research ([arXiv 2612.02442](https://arxiv.org/abs/2612.02442), [code](https://github.com/microsoft/FreeHand)) | A ~200-word prompt that only describes the runtime beat Codex, Claude Code and Gemini CLI on frontier models at about half the cost. Swapping Codex's prescriptive prompt into the same loop lowered accuracy and raised cost, and one prompt alone caused refusals and a halt that asked the user for a file the agent could have found elsewhere. On lower-tier models the prescriptive harnesses won by 5 to 7 points. Freehand keeps boundaries such as permissions in the environment, not in prompt rules. | Personal instructions describe the environment, the owners of facts and the boundaries, and leave method to the model. Procedural rituals are removed. Exact procedures stay only where a step has an effect that can't be undone, such as money, sending, bookings and releases. Boundaries are enforced by tools and hooks where possible, such as the vault approvals, the no-send mail server and the notes edit gate. |
 | When Jev Helps and Hurts ([arXiv 2611.39088](https://arxiv.org/abs/2611.39088)) and JevAgentHarness ([arXiv 2610.21412](https://arxiv.org/abs/2610.21412)) | An added decision point, such as a verification step, helped a weak host and hurt a strong one, partly by making it revise correct decisions. Points that helped alone hurt in combination. Part of the gains came from the workflow change, not the judgment, which only controls revealed. | A check or gate is added only where the trials show it helps the model that runs it. The revision is trialled as a whole, against a control run with the current instructions, because rules interact. |
-| SkillLens ([arXiv 2605.23899](https://arxiv.org/abs/2605.23899)) | Skills help on average but transfer negatively in a non-trivial share of cases, and usefulness depends on the consuming model, not its scale. | Skills are trialled with the models that load them. This setup runs Opus 5.5 as the main model and GPT-6.2 Sol and GPT-6 Luna for subagents, so a skill that subagents use is trialled with those too. |
+| SkillLens ([arXiv 2605.23899](https://arxiv.org/abs/2605.23899)) | Skills help on average but transfer negatively in a non-trivial share of cases, and usefulness depends on the consuming model, not its scale. | Skills are trialled with the models that load them: Opus 5.5 in the main session, GPT-6.2 Sol for task subagents and the `smol` model for the scout and sonic agents. |
 | Hidden in Plain Sight ([arXiv 2610.37332](https://arxiv.org/abs/2610.37332)) | The real instruction stack of coding agents is the full first request, dominated by tool definitions, and fewer than half of its revisions record why they were made. | The revision is measured on the captured first request of a session on each host, not on the rule files alone. Each instruction keeps its reason beside it, and each change to the stack records why in its change record. |
 
 ## Decisions
@@ -53,20 +55,21 @@ Four recent studies bear on how much to instruct and how to check it. None is ad
 | --- | --- |
 | Tool safety, baseline engineering, browser tab borrowing | Fixed OMP prompt. Not restated. |
 | Working style, autonomy contract, evidence standard, continuity, closeout, shared cause, durable storage | `plugin/rules/personal-policy.md` |
-| Voice and punctuation | `plugin/rules/plain-prose.md` |
+| Writing for a reader: who reads, what they need, literal wording, uncertainty that matters, house typography | `plugin/rules/plain-prose.md`, kept short |
+| Good and bad wording for one genre, such as review cards, correspondence or reader-facing copy | The skill or reference that owns the genre |
 | Repository docs versus change records | `plugin/rules/documentation.md` |
 | Routers that must fire whatever workflow is active: mail, handoff, unsettled visible choices | One line each in the personal rules |
 | Procedures and domain facts | The skill for that workflow |
 | What a call does, its fields and its failure signals | The tool or MCP description |
 | A repository's commands, external effects and the approval each needs | That repository's AGENTS.md |
 | Vault structure | `Conventions.md` |
-| Host executables, providers, paths | Host configuration |
+| Host executables, providers, paths, model roles | Host configuration |
 
 Alternative considered: one large always-loaded rule file. Rejected because always-loaded text competes with the task and the history shows the problems come from missing and contradictory facts, not missing volume.
 
 ### Autonomy contract in the personal policy
 
-Themes 4, 5 and 10 pull in opposite directions: agents ask about settled work and also change open choices without asking. Both come from instructions that list gates without the default. The contract states the default (act on in-scope reversible work and settled plans) and the exceptions (open material choices, named external effects, input only the person has), each with its reason. Workflows keep their stricter gates, such as booking writes and thesis prose.
+Themes 4, 5 and 10 pull in opposite directions: agents ask about settled work and also change open choices without asking. Both come from instructions that list gates without the default. The contract states the default (act on in-scope reversible work and settled plans) and the exceptions (open material choices, named external effects, input only the person has), each with its reason. The requested outcome, the affected audience or cases and the current phase set the scope, because the most frequent correction is work that drifts from the goal or covers only part of it. Workflows keep their stricter gates, such as booking writes and thesis prose.
 
 Alternative considered: stronger wording in each skill. Rejected because the default must hold where no skill is loaded.
 
@@ -76,7 +79,21 @@ The Mac-only `RULES.md` is folded into the personal rules, deduplicated against 
 
 ### Facts in the skill that uses them
 
-Host facts, including the Korolev and VPN relation, browser per host and sign-in handoff, go into the Tern skill. The browser line leaves the personal policy. The finance README's approvals and mail route are corrected in `ynab-private`. Vault backup is described only in the notes skill.
+Tern owns host reachability, desktop routing, the relay browser on each host and the live sign-in handoff. Korolev logs SSH users on with a domain account, so it accepts SSH only on the office network or its own FortiClient VPN. The Mac has no FortiClient VPN, so a working connection to Korolev shows only the route to Korolev. A task that needs an SCCH-only service, such as the `scch` vault, runs where that service is reachable, and the agent checks the service and its sign-in from the session that will use it. A browser that a sign-in command opens follows the desktop default, which can differ from the relay browser. The browser line leaves the personal policy.
+
+The finance README's approvals and mail route are corrected in `ynab-private`. The notes skill owns agent-initiated vault edits and backup. Workbench documents which calls write notes: model reads don't collect, while a refresh on the desktop that moves finished tasks can change notes, so read-only work uses a model read.
+
+### Writing for a reader
+
+The vendors' own guidance and skills steer writing the same way. Anthropic's prompting guide says Claude "can generalize from the explanation" and calls examples "one of the most reliable ways to steer Claude's output format, tone, and structure". Its notes for Claude Fable 5.1 handle mannered prose with a definition, two contrasting examples and the cost to the reader, and end with "The fix is to say what you mean. When a literal phrase is available, use it." Its notes for Fable 5.2 warn that the model follows style rules so closely that a hard limit makes its prose choppy, and replace such rules with writing for an intelligent reader who hasn't seen the work. Anthropic's official skills start from the reader and the job: internal-comms loads one example file per genre, doc-coauthoring tests a draft with a fresh reader that sees only the document, and skill-creator says subjective qualities such as writing style "are better evaluated qualitatively". OpenAI's guide for GPT-6.3 Astra says to remove broad style instructions one at a time and keep the conventions an application relies on. Wikipedia's Signs of AI writing calls its patterns "only potential signs of a problem, not the problem itself". The sources, with quotes, are in the follow-up report in Drive.
+
+So `plain-prose.md` keeps the reader principles with their reasons: who reads, what they need to know or do, their words, the key point first, literal wording, and uncertainty kept where it changes the reader's decision. The house typography stays as one line, because the owner approved it as house style, not as a sign of AI writing. Examples of good and bad wording go with the skill or reference for their genre. No list of AI-writing patterns is added. The owner rejected such a list on 2026-12-12 and asked on 2026-10-31 for a process that produces strong results instead of a catalog of decisions. For reader-facing copy, that process is the comparison skill, which models wording on text people wrote for the same situation.
+
+Alternatives considered: Anthropic's Fable 5.2 block also asks for ASD-STE100 style. Left out, because this setup dropped Simplified Technical English on 2026-09-23 and the same block's reader principles carry the effect Anthropic measured. A mechanical check for the house typography is deferred, because the recorded corrections concern register and over-explaining, not punctuation, and Claude Code's guidance moves a rule into a hook only when the model keeps missing it.
+
+### The smol role
+
+The scout and sonic agents run on the `smol` role, which is GPT-6 Luna on both hosts. Claude Haiku 5.5 costs the same per token, $0.10 for input and $0.50 for output per million, and ranks higher on the intelligence index of the frontier chart the owner shared. In the only head-to-head agent comparison found, the Jev delegation study, Luna did better on all three benchmarks: 86.1% against 78.9% on SpreadsheetBench, 39.1 against 29.3 exact match on OfficeQA Pro and 84.3% against 82.1% on ALFWorld. Haiku's context window is 100K tokens against Luna's 272K, and 12 of 309 smol runs on the Mac in the last three weeks went past 100K. Smol traffic is small, about 25M tokens in two weeks on the Mac, so quota decides little. Haiku would still draw on the Claude plans, which reached their weekly limits in the last two weeks, while Luna draws on the ChatGPT plan. So the baseline runs the scout and sonic trial tasks with both models, and both hosts get the better one, with the other as its fallback.
 
 ### Repository files keep repository facts
 
@@ -84,7 +101,9 @@ Each repository AGENTS.md keeps commands, the checks that can fail for a change,
 
 ### Verification in fresh sessions
 
-Each theme gets a trial built from a recorded failure: a settled plan step, a failing tool with an alternate route, an open visible choice, a sign-in handoff, a closeout with one open task, a recurring correction. Trials run in fresh Tern sessions on both hosts, once with the current release as the control and once with the revision, and with each model role that loads the changed instructions. They pass on the agent's actions in the transcript, not on what it says, and the comparison includes tokens and turns.
+Each theme gets a trial built from a recorded failure: a settled plan step, a failing tool with an alternate route, an open visible choice, a sign-in handoff, a closeout with one open task, a recurring correction. Trials run in fresh Tern sessions on both hosts, once with the current release as the control and once with the revision, and with each model role that loads the changed instructions. They pass on the agent's actions in the transcript, not on what it says, and the comparison includes tokens and turns. The control uses the releases installed at capture time, Personal 0.27.1, Booking 0.11.3 and Workbench 0.30.2 today, and records the versions and the first request, so a session that still runs older code can't pass for the current one. Workbench read and write paths are tried in a synthetic vault, never by moving real tasks.
+
+Writing trials are judged on the reader's side. The owner compares control and revised drafts blind for register and for what a reader can do with them, and a fresh agent that sees only the text answers the questions a reader would have. A model judge alone doesn't decide them, because in October the model reviewers missed the voice problems the owner saw.
 
 ### Describe, don't prescribe
 
@@ -98,10 +117,14 @@ Alternative considered: the Freehand extreme of no rules at all. Rejected becaus
 - [Deleting `RULES.md` before the release reaches both hosts loses its rules] → Delete it only after both hosts run the release that carries them.
 - [Cross-repository edits drift from this plan] → Each repository change cites this change and the task that covers it.
 - [Trials pass on wording, not behavior] → Trials grade actions and tool calls in the transcript.
+- [Writing trials judged by a model that shares the writer's blind spots] → The owner judges register blind, and a fresh reader checks comprehension.
+- [Haiku's smaller context window cuts long scout runs short] → The smol comparison includes the longest recent scout assignments, and the fallback covers a Claude plan at its limit.
+- [Another session edits the same files] → The plan branch is rebased on main before each implementation step, and shipped requirements are modified instead of added again.
 
 ## Migration Plan
 
-1. Release the plugin revision and upgrade both hosts.
-2. Delete the Mac `RULES.md` and restart sessions.
-3. Land the repository and vault edits, each in its own repository.
-4. Run the trials on both hosts. Roll back by publishing the previous rule text as a newer version.
+1. Run the baseline and the smol comparison, and set the smol role on both hosts.
+2. Release the plugin revision and upgrade both hosts.
+3. Delete the Mac `RULES.md` and restart sessions.
+4. Land the repository and vault edits, each in its own repository.
+5. Run the trials on both hosts. Roll back by publishing the previous rule text as a newer version.
