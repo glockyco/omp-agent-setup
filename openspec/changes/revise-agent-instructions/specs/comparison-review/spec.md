@@ -69,7 +69,13 @@ A decision, approval or question card SHALL contain everything needed to answer 
 
 ### Requirement: Reachable question cards
 
-When a decision, approval or answer needs the person, the agent SHALL open its card in Plannotator and check that the card is there with the material needed to answer it. If Plannotator cannot open it, the agent SHALL name the card file and the open decision, because a card the person cannot open cannot collect an answer.
+When a decision, approval or answer needs the person, the agent SHALL open its card in Plannotator and check that the card is there with the material needed to answer it. This SHALL include a yes-or-no approval, because a question in chat leaves out the material the card shows and does not return the answer through the review. If Plannotator cannot open it, the agent SHALL name the card file and the open decision, because a card the person cannot open cannot collect an answer.
+
+#### Scenario: Approval before publishing
+
+- **WHEN** a step needs the person's approval before it publishes
+- **THEN** the agent asks in a Plannotator card that shows what will be published and waits for the answer
+- **AND** it does not ask for the approval in chat while Plannotator can open
 
 #### Scenario: The person cannot find the review
 
