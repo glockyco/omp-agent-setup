@@ -37,7 +37,6 @@ const RULES = [
 	"rules/plain-prose.md",
 	"rules/documentation.md",
 	"rules/project-handoff.md",
-	"rules/compare-options.md",
 	"rules/mail.md",
 ];
 export const LSP_CONFIG = "./lsp/lsp.json";
