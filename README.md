@@ -111,6 +111,12 @@ See the [fleet validation contract](openspec/specs/fleet-openspec-validation/spe
 
 Follow [AGENTS.md](AGENTS.md) to set up the development tools, run checks and prepare a release. The [accepted specs](openspec/specs) describe the behavior to preserve.
 
+### Coordinate an OpenSpec update
+
+New OpenSpec releases appear under Pending Approval on the [Dependency Dashboard](https://github.com/glockyco/omp-agent-setup/issues/5). Use the entry as a release notice. Leave it unchecked rather than opening a dependency-only pull request.
+
+Update the exact OpenSpec dependency in `package.json` and regenerate `bun.lock` with the pinned Bun. Refresh the [Nix package lock and hashes](nix/openspec) for the same release. Run `bun run sync:openspec-adapters` to regenerate the workflow and hook version pins and the skill adapters. Review the changes together and run the [repository checks](AGENTS.md#checks). Do not source Nix OpenSpec from `llm-agents`. The dependency update does not authorize publication or a host upgrade.
+
 ## License
 
 [MIT](LICENSE) covers this repository's code and original text. The writing skill includes [Master-cai's upstream MIT license](plugin/skills/research-paper-writing/LICENSE).
