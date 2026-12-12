@@ -50,8 +50,10 @@
     },
     {
       "matchPackageNames": ["@fission-ai/openspec"],
-      "enabled": false,
-      "description": "The OpenSpec dependency, the Nix npm lock and hashes, the generated workflow and hook pins and the adapters move together through the coordinated update in the README. A pull request that changes the dependency alone cannot pass."
+      "groupName": "OpenSpec",
+      "dependencyDashboardApproval": true,
+      "automerge": false,
+      "description": "List OpenSpec releases on the Dependency Dashboard without automatically opening a pull request. The npm pin, Nix lock and hashes, workflow and hook pins, and adapters move together through the coordinated update in the README."
     },
     {
       "matchPackageNames": ["python", "pywinpty", "psutil"],
