@@ -9,6 +9,8 @@ Use `tern <cmd> --help` for syntax. Run `tern whoami --json` to confirm the host
 
 For work on another host, use SSH to start a session in that host's Tern daemon instead of running the program with `ssh -t` in a local pane. This puts the program in the destination host's desktop session, where `gh` and Git over HTTPS on the Mac can read the login keychain.
 
+Korolev accepts SSH only while it's on the SCCH network or connected to the FortiClient VPN. Without the VPN, SSH to Korolev can authenticate and then drop with "Connection reset by peer", so check the VPN before looking for another cause.
+
 Check cross-host failures in this order:
 
 1. Run `ssh -o BatchMode=yes -o ConnectTimeout=8 macbook-pro true`. A connection, host key or authentication error is an SSH problem, not a Tern problem.

@@ -40,3 +40,12 @@ The Tern skill SHALL distinguish SSH reachability, Tern daemon availability and 
 - **WHEN** an agent on Windows needs a remote Tern session to use a local input file
 - **THEN** the skill distinguishes SSH reachability, availability of the destination's Tern daemon and file access
 - **AND** its transfer instructions do not require native SSH to resolve a Git Bash temporary path
+
+### Requirement: Korolev network requirement
+
+The Tern skill SHALL state that Korolev accepts SSH only while it is on the SCCH network or connected to the FortiClient VPN, and that an SSH connection to Korolev that drops right after login points to a missing VPN before any other cause.
+
+#### Scenario: SSH to Korolev resets after login
+
+- **WHEN** SSH to Korolev authenticates and then fails with "Connection reset by peer"
+- **THEN** the skill directs the agent to check the VPN before looking for another cause
