@@ -21,6 +21,7 @@ const SKILLS = [
 	"research-evidence",
 	"research-paper-writing",
 	"tern",
+	"user-text",
 	"weekly-review",
 ];
 // These runtime assets are not OMP discovery entries.
