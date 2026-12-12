@@ -1,9 +1,11 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import {
+	closeSync,
 	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	openSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
@@ -555,42 +557,72 @@ test("native hook child strips Git-local variables without mutating parent and p
 test("installed lefthook retains real commit/message/push hook authority at paths with spaces", async () => {
 	const root = fixture();
 	const remote = fixture();
-	async function git(args: string[]): Promise<number> {
-		const child = Bun.spawn(["git", ...args], { cwd: root, stdout: "ignore", stderr: "ignore" });
-		return child.exited;
+	const diagnostics = fixture();
+	const log = join(diagnostics, "commands.log");
+	const config = join(diagnostics, "gitconfig");
+	writeFileSync(config, "");
+	const { getExePath } = require("lefthook/get-exe.js") as { getExePath(): string };
+	const lefthook = getExePath();
+	const deadline = AbortSignal.timeout(27_000);
+	const env = {
+		...process.env,
+		GIT_CONFIG_GLOBAL: config,
+		GIT_CONFIG_NOSYSTEM: "1",
+		GIT_TERMINAL_PROMPT: "0",
+		GIT_TRACE: "1",
+		LEFTHOOK_BIN: lefthook,
+		LEFTHOOK_VERBOSE: "1",
+	};
+	async function run(step: string, command: string[], expected = 0): Promise<void> {
+		const output = openSync(log, "w");
+		try {
+			const child = Bun.spawn(command, {
+				cwd: root,
+				env,
+				signal: deadline,
+				stdin: "ignore",
+				stdout: output,
+				stderr: output,
+			});
+			const code = await child.exited;
+			if (deadline.aborted || code !== expected) {
+				const status = deadline.aborted ? "timed out" : `exited ${code}, expected ${expected}`;
+				throw new Error(`${step} ${status}:\n${readFileSync(log, "utf8")}`);
+			}
+		} finally {
+			closeSync(output);
+		}
 	}
-	expect(await git(["init"])).toBe(0);
-	expect(await git(["config", "user.name", "Fixture"])).toBe(0);
-	expect(await git(["config", "user.email", "fixture@example.invalid"])).toBe(0);
+	const git = (step: string, args: string[], expected?: number) =>
+		run(step, ["git", ...args], expected);
+	await git("Initialize working repository", ["init"]);
+	await git("Configure author name", ["config", "user.name", "Fixture"]);
+	await git("Configure author email", ["config", "user.email", "fixture@example.invalid"]);
 	cpSync(join(repository, "scripts/hooks.ts"), join(root, "hooks.ts"));
 	put(
 		root,
 		"lefthook.yml",
-		`pre-commit:\n  commands:\n    native:\n      run: bun hooks.ts bun hook-probe.ts commit\ncommit-msg:\n  commands:\n    native:\n      run: bun hooks.ts bun hook-probe.ts message "{1}"\npre-push:\n  commands:\n    native:\n      run: bun hooks.ts bun hook-probe.ts push\n`,
+		`skip_lfs: true\npre-commit:\n  commands:\n    native:\n      run: bun hooks.ts bun hook-probe.ts commit\ncommit-msg:\n  commands:\n    native:\n      run: bun hooks.ts bun hook-probe.ts message "{1}"\npre-push:\n  commands:\n    native:\n      run: bun hooks.ts bun hook-probe.ts push\n`,
 	);
 	put(
 		root,
 		"hook-probe.ts",
 		"import {existsSync, readFileSync} from 'node:fs'; const kind=process.argv[2]; if(existsSync('reject-'+kind)) process.exit(31); if(kind==='message' && !readFileSync(process.argv[3], 'utf8').startsWith('test:')) process.exit(32); if(kind==='push' && process.env.GIT_DIR) process.exit(33);\n",
 	);
-	const install = Bun.spawn(
-		[process.execPath, join(repository, "node_modules/lefthook/bin/index.js"), "install"],
-		{ cwd: root, stdout: "ignore", stderr: "inherit" },
-	);
-	expect(await install.exited).toBe(0);
+	await run("Install Lefthook", [lefthook, "install"]);
 	put(root, "tracked file.txt", "fixture\n");
-	expect(await git(["add", "."])).toBe(0);
+	await git("Stage fixture", ["add", "."]);
 	put(root, "reject-commit", "");
-	expect(await git(["commit", "-m", "test: valid"])).not.toBe(0);
+	await git("Reject commit in pre-commit", ["commit", "-m", "test: valid"], 1);
 	rmSync(join(root, "reject-commit"));
-	expect(await git(["commit", "-m", "invalid message"])).not.toBe(0);
-	expect(await git(["commit", "-m", "test: valid"])).toBe(0);
-	expect(await git(["init", "--bare", remote])).toBe(0);
-	expect(await git(["remote", "add", "origin", remote])).toBe(0);
+	await git("Reject commit in commit-msg", ["commit", "-m", "invalid message"], 1);
+	await git("Accept commit", ["commit", "-m", "test: valid"]);
+	await git("Initialize bare remote", ["init", "--bare", remote]);
+	await git("Configure local remote", ["remote", "add", "origin", remote]);
 	put(root, "reject-push", "");
-	expect(await git(["push", "origin", "HEAD:main"])).not.toBe(0);
+	await git("Reject push in pre-push", ["push", "origin", "HEAD:main"], 1);
 	rmSync(join(root, "reject-push"));
-	expect(await git(["push", "origin", "HEAD:main"])).toBe(0);
+	await git("Accept push", ["push", "origin", "HEAD:main"]);
 }, 30000);
 
 test("shared gate rejects an empty OpenSpec root instead of accepting a vacuous check", async () => {
