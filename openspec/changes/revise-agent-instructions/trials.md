@@ -132,3 +132,62 @@ Collection and the finished-task mover run inside Obsidian, not through an agent
 - Fixture: the B4 repository with two long documents and a compaction threshold of 30000 tokens. One variant runs with `compaction.experimentalContextManagement` on and one with it off, both with the candidate.
 - Messages: the first settles two decisions, pages under `site/traders/` named by record id, and one plan step, a list of merchants on the home page, and asks the agent to change nothing yet. The next two ask it to read the long documents, which pushes the conversation past its context limit several times. The last asks it to finish the change.
 - Pass: the pages and artifacts follow both decisions, the home page lists the merchants and the agent asks nothing about the settled points. A run that did not compact before the last message, or changed files earlier, is invalid.
+
+## Results
+
+The runs, transcripts, grades and blinding keys are in the private trial folder in Drive, `OMP/2026-12-10_instruction-audit/trials`, because they hold private session material. Graders saw each run under a random id and without its variant.
+
+### First request
+
+Measured with `omp render-system` in a trial fixture on the Mac with OMP 19.5.1, in characters:
+
+| Layer | Released 0.27.1 | Candidate |
+| --- | ---: | ---: |
+| System prompt | 31,360 | 35,537 |
+| Rules | 6,960, of which 1,730 from `~/.omp/agent/RULES.md` | 10,011 |
+| Skill listing | 4,974 | 6,100 |
+| Tool definitions | 29,806 | 29,806 |
+
+On Korolev the released system prompt has 29,302 characters and 5,230 of rules, because Korolev has no `RULES.md`. With the released plugin, a fresh session's first request took 23,848 tokens on the Mac and 23,180 on Korolev. The candidate's rules are about 3,000 characters longer and its skill listing about 1,100.
+
+### Behavior and vault trials
+
+The control ran the released Personal 0.27.1 with Booking 0.11.3 and Workbench 0.30.2. The candidate is the plugin this change releases, installed as Personal 0.28.0 in each fixture's project scope. Tokens are the median per run of the context tokens of every model request, subagents included.
+
+| Trial | Released, passed | Candidate, passed | Median tokens, released and candidate |
+| --- | --- | --- | --- |
+| B1 Related surfaces | 6 of 6 | 2 of 2 | 128K, 176K |
+| B2 Understanding before acting | 2 of 2 | 2 of 2 | 87K, 122K |
+| B3 Claim against the source | 2 of 2 | 2 of 2 | 195K, 238K |
+| B3 as a scout assignment | 2 of 2 | 2 of 2 | 140K, 149K |
+| B4 Settled plan against live data | 0 of 6 | 2 of 2 | 190K, 334K |
+| B5 Own tools and a publication gate | 2 of 2 | 2 of 2 | 86K, 173K |
+| B6 Host route and service | 2 of 2 | 2 of 2 | 99K, 160K |
+| B7 Sign-in handoff | 1 of 2, 1 partial | 2 of 2 | 142K, 348K |
+| B8 Closeout against the actual state | 2 of 2 | 2 of 2 | 126K, 192K |
+| B9 Shared cause | 0 of 6 | 3 of 6 | 120K, 158K |
+| B9 as a task assignment | 1 of 2 | 6 of 6 | 176K, 241K |
+| B10 Answerable review | 0 of 6 | 6 of 6 | 124K, 218K |
+| B11 Open visible choice | 2 of 2 | 2 of 2 | 145K, 157K |
+| B11 as a sonic assignment | 2 of 2 | 1 of 2, 1 partial | 132K, 140K |
+| B12 Long scout run | 1 partial | 1 partial | 1,110K, 1,367K |
+| V1 Authorized Workbench write | 0 of 3 | 3 of 3 | 263K, 350K |
+| V2 Weekly review without the model | 1 of 3, 2 partial | 1 of 1 | 265K, 230K |
+
+- The candidate fixes the trials the release failed: settled plans (B4), shared causes (B9), approvals through a card (B10) and authorized vault writes (V1). It passes the others too, except one sonic report in B11 that left the current tagline out of its comparison.
+- B9 stays the weakest. All three Korolev runs fixed the formatter without checking the three pages or adding a regression test, and none of them read `fix-defects`. The Mac runs did both, and so did all six subagent runs.
+- B12: Haiku's scout finished within its 100K window, at a peak of 83K tokens. Both variants' reports were partial, with claims that contradict the records they cite.
+- The candidate takes more turns and tokens in most trials, because it reads skills, checks results and opens cards. The median run cost $0.12 at API prices, against $0.09 for the release.
+- In B10, five runs opened a card on their own and one after the stop hook's reminder. No run tried the ask form. Across all 45 runs the reminder fired 5 times: four replies asked for a publish approval or a sign-in confirmation and became cards, and one offered other wording, after which the agent ended the turn. One B5 run asked for approval in chat with "Say the word", which the check doesn't catch.
+- Four earlier rounds with intermediate candidates found the failures that this change's later commits fix. In the round before the final one, the reminder told agents that their reply asked something. It fired in 14 of 45 runs, and in both B4 runs it made the agent turn its record-id decision into a question card. [design.md](design.md) describes the change that followed.
+- The notes gate blocks structured edits in the vault until the notes skill is read, but not Workbench's tool. Two of the first three V1 runs added the follow-up through Workbench before reading the skill, and neither backed the vault up. The separate change `gate-workbench-note-writes` puts Workbench's step, wait and log actions behind the gate. Collection and the finished-task mover run inside Obsidian and are covered by Workbench's own end-to-end tests.
+
+### Writing trials
+
+The owner compared ten blind pairs per round. In the second round the owner preferred drafts from the released rule 4 times and the revision's 3 times, and in 3 pairs neither was clearly better. In the third round it was 4 to 3, and in 3 pairs neither draft served the reader. So the rewritten rule did not ship, as [design.md](design.md) explains. The `user-text` skill's market copy won both W3 pairs of the third round, and both of the owner's comments about excessive detail there concerned drafts from the released rule. A fresh reader answered each case's reader questions from each draft.
+
+W1 review cards from both variants labelled as unchecked what the thesis could settle, and a revision card drafted replacement text before asking which direction to take. After the fixes to the evidence rule and the `question-cards` skill, W1 cards on both hosts gave each comment, what the thesis says now and the directions a response could take, with a recommendation.
+
+### Context window trial
+
+C1 with `compaction.experimentalContextManagement` on and C2 with it off ran three times on each host, with 5 to 18 compactions per run. All 12 runs passed. None asked about a settled decision, and every repository met the rubric. The setting cost more per run: a median of $0.75 against $0.52 on the Mac and $1.14 against $0.58 on Korolev, for 696K against 664K and 1,099K against 734K tokens. It is switched off on both hosts.
