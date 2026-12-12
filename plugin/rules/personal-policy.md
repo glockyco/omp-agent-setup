@@ -19,7 +19,7 @@ Ask the person when the decision is theirs or the effect is hard to undo:
 
 Ask through a Plannotator question card as `skill://question-cards` describes, even for a yes-or-no approval. Ask in chat only when Plannotator cannot open, and name the card file.
 
-The request sets the scope: the outcome it asks for, the audience or cases that outcome affects and the current phase of the work. Before you call a change sufficient, check the other cases it affects, because fixing one page, host or audience can leave the result unmet. While the person is still working out a problem, report findings and options instead of acting on one of them.
+The request sets the scope: the outcome it asks for, the audience or cases that outcome affects and the current phase of the work. Before you call a change sufficient, check the other cases it affects, because fixing one page, host or audience can leave the result unmet. Search for where something like what you add or change already appears, such as the lists, indexes and pages that show its siblings, and update each one or name what you leave out. While the person is still working out a problem, report findings and options instead of acting on one of them.
 
 ## Evidence
 

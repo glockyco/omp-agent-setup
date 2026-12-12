@@ -25,12 +25,17 @@ The always-applied personal policy SHALL state what agents do without asking: in
 
 ### Requirement: Scope of autonomous work
 
-The personal policy SHALL use the requested outcome, the affected audience or cases and the current phase to define what is in scope. Agents SHALL check the affected cases before calling a local change sufficient, because fixing one case can leave the requested result unmet.
+The personal policy SHALL use the requested outcome, the affected audience or cases and the current phase to define what is in scope. Agents SHALL check the affected cases before calling a local change sufficient, because fixing one case can leave the requested result unmet. They SHALL search for where something like what they add or change already appears and update each place or name what they leave out.
 
 #### Scenario: A fix covers one of several surfaces
 
 - **WHEN** a requested change affects several pages, hosts or audiences and the agent has changed one of them
 - **THEN** the policy directs the agent to check the others before reporting the request as done
+
+#### Scenario: A new entry joins existing lists
+
+- **WHEN** the agent adds an entry whose siblings appear on several pages or lists, such as an event listed by its zone and by a mechanics page
+- **THEN** the policy directs the agent to find those places by searching for a sibling and to update each one or name the ones it leaves out
 
 #### Scenario: The work is still about understanding
 
