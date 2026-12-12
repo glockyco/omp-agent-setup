@@ -561,6 +561,8 @@ test("installed lefthook retains real commit/message/push hook authority at path
 	const log = join(diagnostics, "commands.log");
 	const config = join(diagnostics, "gitconfig");
 	writeFileSync(config, "");
+	const { getExePath } = require("lefthook/get-exe.js") as { getExePath(): string };
+	const lefthook = getExePath();
 	const deadline = AbortSignal.timeout(27_000);
 	const env = {
 		...process.env,
@@ -568,6 +570,7 @@ test("installed lefthook retains real commit/message/push hook authority at path
 		GIT_CONFIG_NOSYSTEM: "1",
 		GIT_TERMINAL_PROMPT: "0",
 		GIT_TRACE: "1",
+		LEFTHOOK_BIN: lefthook,
 		LEFTHOOK_VERBOSE: "1",
 	};
 	async function run(step: string, command: string[], expected = 0): Promise<void> {
@@ -606,11 +609,7 @@ test("installed lefthook retains real commit/message/push hook authority at path
 		"hook-probe.ts",
 		"import {existsSync, readFileSync} from 'node:fs'; const kind=process.argv[2]; if(existsSync('reject-'+kind)) process.exit(31); if(kind==='message' && !readFileSync(process.argv[3], 'utf8').startsWith('test:')) process.exit(32); if(kind==='push' && process.env.GIT_DIR) process.exit(33);\n",
 	);
-	await run("Install Lefthook", [
-		process.execPath,
-		join(repository, "node_modules/lefthook/bin/index.js"),
-		"install",
-	]);
+	await run("Install Lefthook", [lefthook, "install"]);
 	put(root, "tracked file.txt", "fixture\n");
 	await git("Stage fixture", ["add", "."]);
 	put(root, "reject-commit", "");
