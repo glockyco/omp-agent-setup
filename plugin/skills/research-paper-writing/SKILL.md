@@ -1,6 +1,6 @@
 ---
 name: research-paper-writing
-description: Draft, revise, or review ML, computer vision, and NLP manuscripts. Use for section structure, paragraph flow, figures and tables, presenting verified evidence, or checking whether the manuscript's claims match its results before submission.
+description: Draft, revise or review technical manuscripts, such as ML, computer vision and NLP papers, abstracts, theses and rebuttals. Use for section structure, paragraph flow, figures and tables, presenting verified evidence, or checking whether the manuscript's claims match its results before submission.
 ---
 # Research Paper Writing
 
@@ -27,7 +27,7 @@ Use supplied, verified evidence for manuscript work. Load [research-evidence](..
 3. Define new terms before reusing them.
 4. Maintain sentence-to-sentence flow (cause, contrast, consequence, or refinement).
 5. Treat visual quality as part of the argument.
-6. Use a clear teaser and pipeline figure.
+6. Use a teaser or pipeline figure when the venue and the contribution call for one, such as a method whose steps a reader must follow in order.
 7. Keep tables readable and formatting consistent.
 
 ## Paragraph Clarity Check (Important)
@@ -71,7 +71,6 @@ Optional example sets: [Abstract](references/examples/abstract-examples.md), [In
 3. Avoid writing style that looks like incremental patching of a naive baseline.
 4. Keep terminology stable across the full paper.
 5. If a claim cannot be supported by results, weaken or remove the claim.
-6. Load only the section guide needed for the current edit.
 
 ## Output Contract
 

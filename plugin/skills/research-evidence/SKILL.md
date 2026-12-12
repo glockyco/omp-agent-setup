@@ -1,6 +1,6 @@
 ---
 name: research-evidence
-description: Discover and verify computer-science and adjacent technical evidence. Use for literature searches and surveys, prior art, paper acquisition and reading, claim verification against sources, citation graphs, DOI verification, or bibliography metadata.
+description: Find and verify evidence in computer science and adjacent technical literature. Use for topic surveys, prior art, citation graphs, acquiring and reading papers to check claims, or verifying DOI and bibliography metadata.
 ---
 
 # Research and evidence
@@ -19,6 +19,10 @@ For topic coverage, including state of the art, prior art, novelty and publicati
 
 When a required prerequisite is missing, stop the affected step and ask for the specific fix if it needs the person. Continue independent work and use only alternatives that meet the same evidence standard or were agreed in advance. Do not silently drop a required channel or substitute a weaker source. For survey channels, follow the survey reference.
 
+## Run a bundled helper
+
+Resolve the helper's installed path and invoke it with the host's Python 3 executable. Python is a host prerequisite for running helpers, not for discovering the skill. Quote both paths. In native Windows PowerShell, use the installed `python.exe` rather than an app execution alias and put `&` before the quoted executable path.
+
 ## 1. Search
 
 Optimize the default search for computer science and adjacent technical literature. Use another domain-specific index only when the task or repository requires it.
@@ -31,9 +35,7 @@ https://dblp.org/search/publ/api?q=<title words>&format=json
 https://api.crossref.org/works/<doi>/transform/application/x-bibtex
 ```
 
-Run keyword searches, semantic searches and citation lists through the bundled helper. It paces requests and logs them without the key, so several agents do not throttle the shared network address. Resolve `skill://research-evidence/scripts/search_index.py` to its installed filesystem path and run `"/path to Python/python" "/installed path/search_index.py" --help`.
-
-Use the actual path to the host's Python 3 executable and quote both paths. On native Windows, use the installed `python.exe`, not an app execution alias such as `python3`. In PowerShell, put `&` before the quoted executable path.
+Run keyword searches, semantic searches and citation lists through `skill://research-evidence/scripts/search_index.py`. It paces requests and logs them without the key, so several agents do not throttle the shared network address. Run it with `--help` for the available searches.
 
 A wrong DOI corrupts acquisition and citation traversal. Confirm that the resolved title and authors match before use.
 
@@ -41,8 +43,7 @@ A wrong DOI corrupts acquisition and citation traversal. Confirm that the resolv
 
 OpenAlex bills searches and lists against a daily budget. Semantic Scholar refuses almost every request without a key. Single-record lookups by DOI or OpenAlex ID cost nothing and need no key.
 
-1. Find the entry with `vault search private --query openalex` or `vault search private --query "semantic scholar"`. Use `vault file` to deliver its password in raw format. The result is a private file path.
-2. Pass the path to the search helper with `--key-file`. The helper reads the key from the file and sends it in a request header. Use the helper for keyed requests rather than expanding the key into a command argument.
+Find the OpenAlex or Semantic Scholar entry in the private vault and use `vault` to deliver the key as a raw file. Give the search helper that path with `--key-file`. The helper reads the file and sends the key in a request header.
 
 Never put a key into a URL, a tool argument, a child process argument or a log. The first delivery of an entry needs the person's approval in an interactive session. If the vault holds no OpenAlex entry or refuses the delivery, stop and ask the person to add or approve the entry, and to allow it always when runs without a person need it.
 
@@ -57,7 +58,7 @@ Do not request these hosts with `read`, `curl` or a script. They answer with an 
 
 ### Browser relay
 
-The browser relay drives the person's own browser, which is signed in to the institution's subscriptions. It reaches the published version on the hosts above when no scripted route does. Open the page in eval with `browser.open({ app: "relay", url: "https://doi.org/<doi>" })`, read the article there or download its PDF, and close the tab afterwards.
+Use the browser relay to reach the institution's subscriptions in the person's signed-in browser when no scripted route reaches the published version. Close any tab you opened for acquisition after reading the article or downloading its PDF.
 
 Use the relay when a work is reachable only on a refusing host, or when the helper reports `MANUSCRIPT` or exits with status 1 for a work with a published version. If the relay is not connected or the page still shows a paywall, ask the person for the file.
 
@@ -81,32 +82,20 @@ Use this order:
 
 The published version precedes a repository manuscript. arXiv is a source for genuine preprints or a last resort.
 
-Resolve `skill://research-evidence/scripts/fetch_pdf.py` to its installed filesystem path. Invoke it with the resolved host Python as in step 1:
+Invoke `skill://research-evidence/scripts/fetch_pdf.py` as described under [Run a bundled helper](#run-a-bundled-helper):
 
 ```bash
 "/path to Python/python" "/installed cache/personal/skills/research-evidence/scripts/fetch_pdf.py" <key> --doi <doi> [--arxiv <id>] --out <path>
 ```
 
-In native Windows PowerShell, use an explicit Python executable and the call operator:
-
-```powershell
-& "C:\path to Python\python.exe" "C:\installed cache\personal\skills\research-evidence\scripts\fetch_pdf.py" <key> --doi <doi> --out <path>
-```
-
-Use the actual resolved interpreter and script paths, not the example paths.
-Python is an acquisition prerequisite supplied by the host. Plugin discovery does not require or install it.
-The helper uses only the Python standard library and does not depend on a patched shebang or Windows executable mode bits.
-Unix release assets retain their executable bits.
 For DOI acquisition, take `UNPAYWALL_EMAIL` from the host environment only. If missing, stop that acquisition and ask for the host configuration. Do not set it in the command. For a genuine arXiv-only preprint, pass `--arxiv <id>` without `--doi`. This path needs no Unpaywall email. Do not omit a known DOI to bypass its lookup.
 
 The helper prints one of four results:
 
 - `OK` with exit status 0: the file is saved and is the published version or a genuine preprint.
-- `MANUSCRIPT` with exit status 3: the file is saved, but the DOI names a published work and only a repository or arXiv copy was found. Ask the person before citing from it. They may provide the published version.
+- `MANUSCRIPT` with exit status 3: the file is saved, but the DOI names a published work and only a repository or arXiv copy was found. Record which version you read and ask the person before citing from it. Continue work that does not depend on citing that copy.
 - `FAIL` with exit status 1: no source had the file. The message names the sources tried.
 - `FAIL` with exit status 2: the Unpaywall identity is missing or the lookup failed. It tried no PDF source. Resolve the cause before retrying instead of falling back to another source.
-
-Sci-Hub returns an HTML viewer. The helper extracts `citation_pdf_url` or an embedded PDF URL, resolves relative paths, and accepts bytes only when they start with `%PDF-`.
 
 If the helper exits with status 1, report the attempted source classes. If the relay does not provide the published version or does not apply, obtain an authorized author or institutional copy manually. Do not disguise HTML as a PDF.
 
@@ -149,7 +138,3 @@ When the repository defines no applicable convention, use these BibTeX defaults:
 - keep a URL when no DOI exists.
 
 If a key changes, update every citation callsite in the same operation. Search again after the edit to prove that the old key is absent.
-
-## Deterministic and live verification
-
-Automated tests use local HTTP fixtures. They do not depend on Sci-Hub, Unpaywall, publishers, or arXiv. A release smoke can use configured live mirrors. A mirror-list change is a reviewed source change, not runtime configuration.

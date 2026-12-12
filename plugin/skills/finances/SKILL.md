@@ -1,6 +1,6 @@
 ---
 name: finances
-description: Run the monthly finance close, import bank statements into YNAB, collect invoices for the tax return, or prepare the Arbeitnehmerveranlagung. Use for finances, YNAB, invoices, the tax return, and reviews of contracts or insurance policies.
+description: Run the personal YNAB monthly close or import bank statements. Use also to collect invoices for the Austrian tax return, prepare the Arbeitnehmerveranlagung, or review personal contracts, insurance policies or the Pensionskonto.
 ---
 
 # Finances
@@ -14,7 +14,6 @@ Read `Monthly close` in that checkout's README before the monthly close. For the
 
 Use `tax/<year>.md` for the year's tax tracker and `policy/` for its mapping in that workspace. Use `skill://notes` to consult the `Finances` topic note for plans, decisions and deadlines.
 
-- Ask for bank login approval in the bank app. Leave imported YNAB rows unapproved for review.
-- Pass tokens and passwords as files through the `vault` tool and never print them. Sign in to web accounts in the Tern browser.
-- Ask whether new payees or one-off transactions of 50 EUR or more are tax-relevant.
+- Ask the person to approve bank login in the bank app. Sign in to web accounts in the Tern browser. Leave imported YNAB rows unapproved for the person's review.
+- Ask whether a new payee or a one-off transaction of 50 EUR or more is tax-relevant.
 - Base deductible shares on measured use, not guesses. Record the method next to the evidence.

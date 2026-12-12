@@ -1,6 +1,6 @@
 ---
 name: compare-options
-description: Compare unsettled wording or design that affects what readers see, understand or do. Get approval before changing the version that will ship.
+description: Use before you propose or apply a material change to visible wording, layout or framing while the choice is open, including a change to an approved version. Shows the options in a private preview and gets approval before the version that will ship changes.
 ---
 
 # Compare options
@@ -20,10 +20,10 @@ Draft two or three options plus the current text, if any. Check the project's te
 ### Full comparison
 
 1. Name the decision and what the reader needs to do or understand. Read the current artifact and include the actual context and data the reader needs. Fix or report related defects separately. In a post, keep one topic and show its link once.
-2. Ask what each element and sentence lets the reader do. Include an option that leaves out any element they may not need.
+2. Ask what each element and sentence lets the reader do. Include an option that leaves out any element they may not need. For a setting's help text, "Shows how far each marker is from you" tells a player what they get. "Toggles the distance readout, which updates every frame and hides while a weapon slot is broken" describes the implementation and a case they won't meet.
 3. Search the project's specs and notes vault for relevant earlier decisions, including from other projects. Explain what transfers and check whether it still holds.
 4. Find relevant references people wrote. Use the actual product as a visual reference where applicable. Borrow structure, not wording, from examples written by agents. Quote and link only references that answer the question.
-5. Draft two to four options that differ in structure, plus the current version if there is one. State game behavior only as observed in the running game or a recording of the same build.
+5. Draft two to four options that differ in structure, plus the current version if there is one.
 6. For layout or visual choices, show each option in place at matching widths in the actual host or an isolated preview. For responsive pages, include a phone width and each width where layout changes. For fixed surfaces, use their actual size. Never change a borrowed tab to render variants. Inspect each screenshot and fix or point out defects in line breaks, alignment and sizing. For a text-only choice, show the current excerpt and the proposed text in context in the review. Do not make screenshots for plain text posts, docs or manuscript prose when appearance does not affect the choice.
 
 ## Ask, apply and record
