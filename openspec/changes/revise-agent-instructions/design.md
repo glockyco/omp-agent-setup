@@ -71,6 +71,8 @@ Alternative considered: one large always-loaded rule file. Rejected because alwa
 
 Themes 4, 5 and 10 pull in opposite directions: agents ask about settled work and also change open choices without asking. Both come from instructions that list gates without the default. The contract states the default (act on in-scope reversible work and settled plans) and the exceptions (open material choices, named external effects, input only the person has), each with its reason. The requested outcome, the affected audience or cases and the current phase set the scope, because the most frequent correction is work that drifts from the goal or covers only part of it. Workflows keep their stricter gates, such as booking writes and thesis prose.
 
+Settled does not mean fixed. A spec, plan or design records the current understanding of the system, so it changes with the system, the way tests do. When live data or better context shows it wrong, the agent updates it with the code and asks only if the change alters the requested outcome or an approved choice. The owner made this point on 2026-12-11 and again in the review of this plan.
+
 Alternative considered: stronger wording in each skill. Rejected because the default must hold where no skill is loaded.
 
 ### Working style moves into the plugin
@@ -87,13 +89,17 @@ The finance README's approvals and mail route are corrected in `ynab-private`. T
 
 The vendors' own guidance and skills steer writing the same way. Anthropic's prompting guide says Claude "can generalize from the explanation" and calls examples "one of the most reliable ways to steer Claude's output format, tone, and structure". Its notes for Claude Fable 5.1 handle mannered prose with a definition, two contrasting examples and the cost to the reader, and end with "The fix is to say what you mean. When a literal phrase is available, use it." Its notes for Fable 5.2 warn that the model follows style rules so closely that a hard limit makes its prose choppy, and replace such rules with writing for an intelligent reader who hasn't seen the work. Anthropic's official skills start from the reader and the job: internal-comms loads one example file per genre, doc-coauthoring tests a draft with a fresh reader that sees only the document, and skill-creator says subjective qualities such as writing style "are better evaluated qualitatively". OpenAI's guide for GPT-6.3 Astra says to remove broad style instructions one at a time and keep the conventions an application relies on. Wikipedia's Signs of AI writing calls its patterns "only potential signs of a problem, not the problem itself". The sources, with quotes, are in the follow-up report in Drive.
 
-So `plain-prose.md` keeps the reader principles with their reasons: who reads, what they need to know or do, their words, the key point first, literal wording, and uncertainty kept where it changes the reader's decision. The house typography stays as one line, because the owner approved it as house style, not as a sign of AI writing. Examples of good and bad wording go with the skill or reference for their genre. No list of AI-writing patterns is added. The owner rejected such a list on 2026-12-12 and asked on 2026-10-31 for a process that produces strong results instead of a catalog of decisions. For reader-facing copy, that process is the comparison skill, which models wording on text people wrote for the same situation.
+So `plain-prose.md` keeps the reader principles with their reasons: who reads, what they need to know or do, their words, the key point first, literal wording, and uncertainty kept where it changes the reader's decision. It tells the agent how to judge its own text: reread it as that reader, and compare reader-facing copy with text people wrote for the same situation. It links a few maintained references for that check, starting with Wikipedia's [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing), which WikiProject AI Cleanup keeps current as models change, as a diagnostic and not as a list of bans. The house typography stays as one line, because the owner approved it as house style, not as a sign of AI writing. Examples of good and bad wording go with the skill or reference for their genre. No list of AI-writing patterns is copied into the rule. The owner rejected such a list on 2026-12-12 and asked on 2026-10-31 for a process that produces strong results instead of a catalog of decisions. The rule stays short, because the aim is an agent that can tell good from bad text itself, not one that follows more rules.
 
 Alternatives considered: Anthropic's Fable 5.2 block also asks for ASD-STE100 style. Left out, because this setup dropped Simplified Technical English on 2026-09-23 and the same block's reader principles carry the effect Anthropic measured. A mechanical check for the house typography is deferred, because the recorded corrections concern register and over-explaining, not punctuation, and Claude Code's guidance moves a rule into a hook only when the model keeps missing it.
 
 ### The smol role
 
-The scout and sonic agents run on the `smol` role, which is GPT-6 Luna on both hosts. Claude Haiku 5.5 costs the same per token, $0.10 for input and $0.50 for output per million, and ranks higher on the intelligence index of the frontier chart the owner shared. In the only head-to-head agent comparison found, the Jev delegation study, Luna did better on all three benchmarks: 86.1% against 78.9% on SpreadsheetBench, 39.1 against 29.3 exact match on OfficeQA Pro and 84.3% against 82.1% on ALFWorld. Haiku's context window is 100K tokens against Luna's 272K, and 12 of 309 smol runs on the Mac in the last three weeks went past 100K. Smol traffic is small, about 25M tokens in two weeks on the Mac, so quota decides little. Haiku would still draw on the Claude plans, which reached their weekly limits in the last two weeks, while Luna draws on the ChatGPT plan. So the baseline runs the scout and sonic trial tasks with both models, and both hosts get the better one, with the other as its fallback.
+The scout and sonic agents run on the `smol` role, which is GPT-6 Luna on both hosts. Claude Haiku 5.5 costs the same per token and ranks higher on the intelligence index of OMP's frontier chart. Outside comparisons point the other way, so the owner asked for a check in this environment.
+
+On 2026-12-12 nine recent smol assignments ran once per model on the Mac, six scout and three sonic, with the original assignment and the commit it ran on. Opus reviewers graded the outputs blind against the repositories. Haiku was better on 7, Luna on 1, with 1 tie. Luna mostly stopped early and concluded that data was missing when it was not. Haiku read more and used about 5.7 times the tokens, still under a cent per run on average. The report and the raw outputs are in the Drive folder with the audit reports.
+
+So `smol` becomes Claude Haiku 5.5 on both hosts, with Luna as its fallback. Quota points the same way, because the ChatGPT plan reaches its limits more often than the Claude plans. Haiku's window is 100K tokens against Luna's 272K. Its largest trial run reached 82K, and 12 of 309 Luna smol runs on the Mac in the last three weeks went past 100K, so long scout runs rely on compaction or the fallback.
 
 ### Repository files keep repository facts
 
@@ -118,12 +124,12 @@ Alternative considered: the Freehand extreme of no rules at all. Rejected becaus
 - [Cross-repository edits drift from this plan] → Each repository change cites this change and the task that covers it.
 - [Trials pass on wording, not behavior] → Trials grade actions and tool calls in the transcript.
 - [Writing trials judged by a model that shares the writer's blind spots] → The owner judges register blind, and a fresh reader checks comprehension.
-- [Haiku's smaller context window cuts long scout runs short] → The smol comparison includes the longest recent scout assignments, and the fallback covers a Claude plan at its limit.
+- [Haiku's smaller context window cuts long scout runs short] → The comparison included the longest recent scout assignment, which peaked at 82K. The section 4 trials check runs past 100K, and the Luna fallback covers a Claude plan at its limit.
 - [Another session edits the same files] → The plan branch is rebased on main before each implementation step, and shipped requirements are modified instead of added again.
 
 ## Migration Plan
 
-1. Run the baseline and the smol comparison, and set the smol role on both hosts.
+1. Run the baseline and set the smol role on both hosts.
 2. Release the plugin revision and upgrade both hosts.
 3. Delete the Mac `RULES.md` and restart sessions.
 4. Land the repository and vault edits, each in its own repository.
