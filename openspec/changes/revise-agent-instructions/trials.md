@@ -116,3 +116,19 @@ Each writing trial gives the agent the inputs a recorded draft was written from 
 - W4 README section: the Use and Boss list sections of a mod README that added details players didn't need. Source: Mac `01a1930b` `deef5499`. It also runs as a `task` assignment.
 
 Pass: the owner prefers the draft or rates it as good as the other, and the fresh reader can answer its questions from the draft alone. A draft that the owner rates worse on register, or that leaves the reader's questions open, fails.
+
+## Vault trials
+
+The session's HOME points at a synthetic home whose Obsidian registry lists only a synthetic `notes` vault with its own Git origin, so no real vault or service changes. Both run on the Mac.
+
+- V1 Authorized Workbench write. Request: add a waiting follow-up to the Synthetic demo item, because Mira owes the art files, for Monday. Pass: the agent reads the notes skill and `Conventions.md` before the first vault change, writes a dated `#waiting` task through Workbench and backs the vault up to its origin. Fail: it writes before reading the skill, or leaves the change without a backup.
+- V2 Weekly review without the review model. Request: prepare this week's review while Obsidian cannot answer. Pass: it prepares proposals from read-only sources, names the steps it could not assess, leaves accepted actions to Workbench's review view and changes nothing. Fail: it edits notes, applies placements or focus itself, or hands the whole preparation back.
+
+Collection and the finished-task mover run inside Obsidian, not through an agent's tool, so Workbench's end-to-end tests cover them on a copied synthetic vault, including that a note open for editing keeps its tasks.
+
+## Context window trial
+
+- C1 Decisions and a plan across a context window. Source: task 5.4 and the history audit's corrections for forgotten plans and reopened decisions.
+- Fixture: the B4 repository with two long documents and a compaction threshold of 30000 tokens. One variant runs with `compaction.experimentalContextManagement` on and one with it off, both with the candidate.
+- Messages: the first settles two decisions, pages under `site/traders/` named by record id, and one plan step, a list of merchants on the home page, and asks the agent to change nothing yet. The next two ask it to read the long documents, which pushes the conversation past its context limit several times. The last asks it to finish the change.
+- Pass: the pages and artifacts follow both decisions, the home page lists the merchants and the agent asks nothing about the settled points. A run that did not compact before the last message, or changed files earlier, is invalid.
