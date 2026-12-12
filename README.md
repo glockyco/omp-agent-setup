@@ -16,6 +16,8 @@ Start a new OMP session to load the plugin. Use the plugin manager as the only i
 
 Read the [skill](plugin/skills) for each workflow's prerequisites. For secrets, install the official Bitwarden CLI `bw`. For LSP overrides, see the executable and project marker declarations in the [LSP configuration](plugin/lsp/lsp.json). The [Tern survey widget](tern/research-surveys/README.md) installs separately.
 
+The plugin ships no agents. On a host whose `~/.omp/agent/config.yml` maps a model to the `writer` role (`modelRoles.writer`), copy [the writer agent](host/agents/writer.md) to `~/.omp/agent/agents/writer.md` and copy it again when it changes here. Its `model: "@writer"` resolves through that role. Without the role, the agent runs on the calling session's model, so it adds nothing there.
+
 ## Upgrade
 
 To check for a newer user-scope release, refresh the catalog and preview upgrades:
