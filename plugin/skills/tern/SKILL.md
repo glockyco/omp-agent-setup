@@ -24,6 +24,8 @@ Korolev accepts SSH only while it's on the SCCH network or connected to the Fort
 
 For work on another host, use SSH to start a session in that host's Tern daemon instead of running the program with `ssh -t` in a local pane. This puts the program in the destination host's desktop session, where `gh` and Git over HTTPS on the Mac can read the login keychain. A command run over plain SSH sees neither the keychain nor the desktop, so its result doesn't show what the desktop session can do.
 
+On Korolev, Git over HTTPS works over plain SSH, but sshd's RedirectionGuard rejects every path through a link the user created. So OMP commands that load plugins, `bun` from WinGet and Git hooks that run tools from a Bun `node_modules` fail there. Run them in a Tern session on Korolev, as [Korolev's remote-access runbook](https://github.com/glockyco/nix-config/blob/main/docs/operations/korolev-remote-access.md) describes.
+
 ## Browsers and sign-in
 
 OMP's browser relay runs in Brave on the Mac and in Edge on Korolev, never Chrome, even where OMP's own messages say Chrome. A sign-in command such as `gh auth login` opens the desktop's default browser instead, which can differ from the relay browser.
