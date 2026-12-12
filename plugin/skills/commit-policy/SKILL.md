@@ -7,7 +7,7 @@ description: Create, preview, amend or review atomic Git commits. Read after a c
 
 ## Create verified checkpoints
 
-During multi-step work, create an atomic commit after each coherent, verified unit. Do not wait for the complete change when an earlier unit is independently useful and its applicable checks pass.
+The personal policy says when to commit. A repository whose `origin` isn't owned by `glockyco` decides for itself whether you may commit, open a pull request or release, because a project can reserve those steps for its maintainers or for an explicit request. Follow its AGENTS.md or CONTRIBUTING. Where it requires a request, prepare and verify the change and leave it uncommitted until asked.
 
 Before each commit:
 
@@ -35,7 +35,7 @@ type[(scope)]: imperative summary
 
 Explain breaking changes in the body rather than marking the subject.
 
-For other origins, consult the project's CONTRIBUTING, AGENTS.md, pull request template and recent history for commit subjects and pull request titles and bodies. Keep the atomic checkpoint, causal body and no-push rules.
+For other origins, consult the project's CONTRIBUTING, AGENTS.md, pull request template and recent history for commit subjects and pull request titles and bodies. Keep the causal body and no-push rules, and commit only where the project allows it, as described above.
 
 The repository's hooks and CI define its permitted types, scopes, generated-file rules, and release policy. Do not repeat them here.
 

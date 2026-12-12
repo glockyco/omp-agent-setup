@@ -15,11 +15,10 @@ Keep the survey with the vault item it serves: in its repository's research fold
 
 Get the required OpenAlex key file. For an exhaustive search, Semantic Scholar snippet search is optional unless the requested or agreed scope requires it. Confirm the channel set before running a search intended to support a gap, novelty or state-of-the-art claim. If a required key is missing or refused, stop and ask for it. If an optional key is unavailable, continue with the other channels and report that snippet search did not run. Follow the [index key instructions](../SKILL.md#index-keys) and pass file paths, not the keys.
 
-Resolve `skill://research-evidence/scripts/survey.py` to its installed filesystem path and use the resolved host Python 3 executable. On native Windows, use the installed `python.exe`, not an app execution alias. Quote both paths and use the following fields in the `bash` tool. The disabled deadline lets the job run past the tool's default timeout. Milestone notifications wake you as it runs.
+Use the [bundled helper invocation](../SKILL.md#run-a-bundled-helper) for `skill://research-evidence/scripts/survey.py`. Start the survey as a background job with these `bash` fields so you can act on its milestones while it runs:
 
 ```text
-command: "/path to Python/python" "/installed path/survey.py" run "<the question as asked>" --dir "<survey directory>" --openalex-key-file "<OpenAlex key file>" --depth overview
-async: true
+command: "/path to Python/python" "/installed path/survey.py" run "<the question as asked>" --dir "<survey directory>" --openalex-key-file "<OpenAlex key file>" --depth overview &
 timeout: 0
 notify: ^(Round \d+: \d+ new core|Done|Blocked|Stopped|Failed)
 ```

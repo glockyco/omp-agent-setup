@@ -1,6 +1,6 @@
 # Plannotator question cards
 
-Ask only for the decision, approval or fact you need from the recipient. Give the current context and what the answer affects. Do not invent options or recommend an answer to a factual question. You do not need the comparison workflow to ask for a fact or for approval of a settled plan.
+The person answers from the card, not from the chat, so a card has to stand on its own. Ask only for the decision, approval or fact you need and say what the answer affects. Include what the person needs to answer: the current wording or state, the proposal, the feedback each change addresses, every candidate the decision depends on and, for a visual change, the matching views or a live preview. Before you open the card, read it as someone who hasn't seen the chat. Do not invent options or recommend an answer to a factual question. You do not need the comparison workflow to ask for a fact or for approval of a settled plan.
 
 Use `:::question-text` when you need an answer in the recipient's own words:
 
@@ -27,6 +27,23 @@ Why: Their dates and hours match the booking evidence above.
 :::
 ```
 
-Write the card in a Markdown review file. Use the project's review location or an accessible private location when there is no project file to review. Keep private review files out of public Git history. Link or embed the actual material under review so it opens for the recipient. Open the file with `plannotator`. If Plannotator cannot open, name the file and ask in chat.
+When changes answer feedback, put each comment beside the change that answers it. A card that lists the changes and links the feedback elsewhere leaves the person to match them up:
+
+```markdown
+:::question
+May I apply these changes to the Ashfall zone page?
+
+Your comment: "I can't find the drop rates."
+Change: the drop rates move from the last section into the first table.
+
+Your comment: "Night-only spawns look like errors."
+Change: night-only spawns get a moon icon and a legend entry.
+
+- [ ] Apply both changes
+- [ ] Leave the page unchanged
+:::
+```
+
+Write the card in a Markdown review file. Use the project's review location or an accessible private location when there is no project file to review. Keep private review files out of public Git history. Link or embed the actual material under review so it opens for the recipient. Open the file with `plannotator` and check that the review shows the card and the material it links. If Plannotator cannot open, name the card file and the decision it holds, and ask in chat.
 
 Creating a card, receiving comments or getting no answer does not authorize an action. Wait for an explicit answer before doing anything that needs approval. An answer authorizes only the action and scope it names.

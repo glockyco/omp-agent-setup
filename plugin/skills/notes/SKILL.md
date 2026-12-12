@@ -1,6 +1,6 @@
 ---
 name: notes
-description: Read, search or change the Obsidian vault `notes`. Use for its item handoffs, notes, tasks and recorded decisions, not for repository status alone.
+description: Read, search or change the Obsidian vault `notes`, including through Workbench's `step`, `wait` and `log`. Use for its item handoffs, notes, tasks and recorded decisions, not for repository status alone.
 ---
 
 # Notes
@@ -10,13 +10,13 @@ Read the vault's `Conventions.md` before changing notes. For this vault, its con
 ## Reach the vault
 
 - Use `vault://notes/<path>` for direct note access. For `?op=` queries, use the operation reference for the running OMP version when available. If a query fails or is unsupported, use the Obsidian CLI rather than treating the failure as an empty result.
-- For Workbench models and commands, see [Workbench's agent guide](https://github.com/glockyco/obsidian-workbench/blob/main/README.md#agents).
+- For Workbench models and commands, see [Workbench's agent guide](https://github.com/glockyco/obsidian-workbench/blob/main/README.md#agents). It says which calls only read. Reading the model leaves notes unchanged, while a collection on the desktop configured to move finished tasks can move closed tasks, so read-only work uses the model.
 - Resolve the local root from the Obsidian vault registry by the vault name `notes`, preferring the open match, then the most recent. If unavailable, use `~/src/github.com/glockyco/notes` on Korolev or `~/notes` on the Mac.
 - Use the `obsidian-cli` skill for CLI operations and put `vault=notes` first to target this vault.
 
 ## Write
 
-Complete a `read` of `skill://notes` before submitting the first `edit` or `write` on this vault. Do not send the read and edit together. Read it again after a session switch, branch, clear or compaction. Do not use the shell, CLI or direct filesystem access to bypass the gate.
+Complete a `read` of `skill://notes` and of `Conventions.md` before your first change to this vault, whether through `edit` or `write` or through a Workbench `step`, `wait` or `log`, which write to notes too. Do not send the read and the change together. Read it again after a session switch, branch, clear or compaction. The structured gate sees only `edit` and `write`, so Workbench writes depend on you following this skill. Do not use the shell, CLI or direct filesystem access to bypass the gate.
 
 - Propose changes to `Conventions.md` in Plannotator and make them only after approval, never as a side effect of other work.
 - Describe plugin behavior in the plugin's own documentation.
