@@ -139,16 +139,6 @@ For a defect or a correction that could recur, the personal policy SHALL direct 
 - **THEN** the policy directs the agent to record the fact with its reason in the layer that owns it
 - **AND** to check one case that used to fail in a fresh session
 
-### Requirement: Reproduce and check a code defect
-
-The personal policy SHALL point to a `fix-defects` skill for defects in code. The skill's description SHALL match a request to fix a reported bug, wrong output or failure. The skill SHALL direct agents to add a test that reproduces the reported case and fails without the fix, and after the fix to run that test, the page or command where the person saw the defect and the other callers of the changed code, because reasoning about a fix does not show what the person sees.
-
-#### Scenario: A reported defect in shared code
-
-- **WHEN** the person reports a wrong value on one page and its cause is code that other pages share
-- **THEN** the agent fixes the shared code and adds a test with the reported case that fails without the fix
-- **AND** it runs that test and every page that uses the shared code before reporting the fix
-
 ### Requirement: Managed working style
 
 The plugin SHALL deliver the working-style rules that apply in every repository, so both hosts load the same text from a versioned source. Agents SHALL NOT depend on an unmanaged per-host rules file.
@@ -157,3 +147,12 @@ The plugin SHALL deliver the working-style rules that apply in every repository,
 
 - **WHEN** OMP starts on the Mac or on Korolev with the manager-installed plugin
 - **THEN** the system prompt carries the same working-style rules on both hosts
+
+### Requirement: Remove merged work's leftovers
+
+Once a pull request of theirs is merged, agents SHALL remove the worktree, local branch and stash they created for it unless these hold work that is not on `main`, and SHALL report what they kept.
+
+#### Scenario: A pull request of the agent is merged
+
+- **WHEN** a pull request that an agent opened from its own worktree, branch or stash is merged
+- **THEN** the policy directs the agent to remove them unless they hold work that isn't on `main`, and to say what it kept

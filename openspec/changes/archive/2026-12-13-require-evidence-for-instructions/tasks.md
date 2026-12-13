@@ -11,4 +11,4 @@
 
 ## 3. Release
 
-- [ ] 3.1 Release with the plugin's next version.
+- [x] 3.1 Release with the plugin's next version.
