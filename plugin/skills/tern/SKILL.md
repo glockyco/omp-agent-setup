@@ -28,6 +28,8 @@ On Korolev, Git over HTTPS works over plain SSH, but sshd's RedirectionGuard rej
 
 `glab`, GitLab's command-line tool, is how agents work with merge requests, pipelines, job logs and issues on SCCH GitLab. It is installed on Korolev only, because the Mac has no route to SCCH GitLab. It keeps its sign-in in Windows' credential store, which programs started over plain SSH can't use, so run it in a Tern session on Korolev while Korolev is on the SCCH network or its VPN.
 
+If `glab auth status --hostname gitlab.scch.at` reports no sign-in, run `glab auth login --hostname gitlab.scch.at --device` in that session. Accept the suggested hostnames, choose HTTPS, and answer No to authenticating Git, because Git Credential Manager already signs Git in. Give the person the one-time code to approve at https://gitlab.scch.at/oauth/device. It expires after about ten minutes.
+
 ## Browsers and sign-in
 
 OMP's browser relay runs in Brave on the Mac and in Edge on Korolev, never Chrome, even where OMP's own messages say Chrome. A sign-in command such as `gh auth login` opens the desktop's default browser instead, which can differ from the relay browser.
