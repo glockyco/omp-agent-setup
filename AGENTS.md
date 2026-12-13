@@ -31,6 +31,7 @@ Run `bun run sync:openspec-adapters` to regenerate the OpenSpec skills and versi
 - Keep secrets out of tool arguments and results, including revised arguments. Keep vault redaction hooks synchronous and free of I/O. Follow the [private login contract](openspec/specs/vault-access/spec.md#requirement-private-login-and-unlock) for child environment and code delivery.
 - Follow the [research evidence contract](openspec/specs/research-evidence/spec.md) for scope, source precedence, PDF validation, Unpaywall identity and bibliography conventions. Do not invent citation metadata. Preserve the writing skill's support assets, upstream MIT license and rights record in the `add-research-paper-writing-skill` change.
 - Start from OMP's LSP catalog. Add an override only when a representative scenario fails without it and passes with it. Keep one primary server per language and let hosts supply the executable.
+- Ask before you add a skill or an always-loaded rule to the plugin. Show the real sessions where agents fail without it, a run without it and what neither the model nor OMP's prompt already covers, because every always-loaded line and skill description costs each session context, and an addition can steer agents wrong. A synthetic trial can test an addition but does not justify one.
 
 ## Checks
 

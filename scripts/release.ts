@@ -14,7 +14,6 @@ const SKILLS = [
 	"commit-policy",
 	"compare-options",
 	"finances",
-	"fix-defects",
 	"notes",
 	"persona-trials",
 	"question-cards",
