@@ -241,6 +241,8 @@ function load(deps: VaultDeps) {
 	return { call, hook, description: registered.description };
 }
 
+const reachable = async () => undefined;
+
 let home: string;
 let clock: Date;
 
@@ -257,7 +259,7 @@ afterEach(() => {
 function setup(options: BwOptions = {}) {
 	const bw = fakeBw(options);
 	const keystore = memoryKeystore();
-	const deps = { home, run: bw.run, keystore, now: () => clock };
+	const deps = { home, run: bw.run, keystore, now: () => clock, reach: reachable };
 	return { bw, keystore, deps, ...load(deps) };
 }
 
@@ -808,27 +810,23 @@ describe("errors and lifecycle", () => {
 		}
 	});
 
-	test("network errors name the SCCH VPN or the private server's network", async () => {
+	test("an unreachable server stops the login before any credential prompt", async () => {
 		for (const vault of ["scch", "private"]) {
-			const bw = fakeBw();
-			const run: ProcessRunner = (command, options) =>
-				command[1] === "login"
-					? Promise.resolve({
-							exitCode: 1,
-							stdout: "",
-							stderr: `Unable to fetch ServerConfig: getaddrinfo ENOTFOUND ${vault === "scch" ? "password.scch.at" : "vault.bitwarden.eu"}`,
-						})
-					: bw.run(command, options);
-			const { call } = load({ home, run, keystore: memoryKeystore(), now: () => clock });
-			const answers =
-				vault === "scch"
-					? ["me@scch.at", MASTER]
-					: ["Bitwarden EU (vault.bitwarden.eu)", "me@example.org", MASTER];
-			await expect(call({ action: "search", vault }, scriptedContext(answers).ctx)).rejects.toThrow(
+			const { call } = load({
+				home,
+				run: fakeBw().run,
+				keystore: memoryKeystore(),
+				now: () => clock,
+				reach: async () => "getaddrinfo ENOTFOUND",
+			});
+			const answers = vault === "scch" ? [] : ["Bitwarden EU (vault.bitwarden.eu)"];
+			const { ctx, prompts } = scriptedContext([...answers]);
+			await expect(call({ action: "search", vault }, ctx)).rejects.toThrow(
 				vault === "scch"
 					? /SCCH network or its FortiClient VPN.*skill:\/\/tern.*Retry this vault call from a host that reaches it.*private vault for personal and university/
 					: /server could not be reached.*network connection.*retry this vault call/,
 			);
+			expect(prompts).toHaveLength(answers.length);
 		}
 	});
 
@@ -876,7 +874,13 @@ describe("errors and lifecycle", () => {
 				command[1] === operation
 					? Promise.resolve({ exitCode: 1, stdout: "", stderr: "test failure" })
 					: bw.run(command, options);
-			const { call } = load({ home, run, keystore: memoryKeystore(), now: () => clock });
+			const { call } = load({
+				home,
+				run,
+				keystore: memoryKeystore(),
+				now: () => clock,
+				reach: reachable,
+			});
 			await expect(
 				call({ action: "search", vault: "scch" }, scriptedContext([...answers]).ctx),
 			).rejects.toThrow(expected);
@@ -898,7 +902,13 @@ describe("errors and lifecycle", () => {
 				command[1] === operation
 					? Promise.resolve({ exitCode: 0, stdout, stderr: "" })
 					: bw.run(command, options);
-			const { call } = load({ home, run, keystore: memoryKeystore(), now: () => clock });
+			const { call } = load({
+				home,
+				run,
+				keystore: memoryKeystore(),
+				now: () => clock,
+				reach: reachable,
+			});
 			await expect(
 				call({ action: "search", vault: "scch" }, scriptedContext([...answers]).ctx),
 			).rejects.toThrow(expected);
@@ -944,7 +954,13 @@ describe("errors and lifecycle", () => {
 		const missing: ProcessRunner = async () => {
 			throw Object.assign(new Error("spawn bw ENOENT"), { code: "ENOENT" });
 		};
-		const { call } = load({ home, run: missing, keystore: memoryKeystore(), now: () => clock });
+		const { call } = load({
+			home,
+			run: missing,
+			keystore: memoryKeystore(),
+			now: () => clock,
+			reach: reachable,
+		});
 		await expect(
 			call({ action: "search", vault: "scch", query: "" }, scriptedContext([]).ctx),
 		).rejects.toThrow(/Bitwarden CLI \(bw\) is not on PATH/);
@@ -997,7 +1013,13 @@ describe("host boundaries", () => {
 			expect(JSON.stringify(result)).not.toContain(code);
 			return result;
 		};
-		const { call } = load({ home, run, keystore: memoryKeystore(), now: () => clock });
+		const { call } = load({
+			home,
+			run,
+			keystore: memoryKeystore(),
+			now: () => clock,
+			reach: reachable,
+		});
 		const error = await call(
 			{ action: "search", vault: "scch" },
 			scriptedContext(["me@scch.at", MASTER, code]).ctx,
@@ -1062,7 +1084,13 @@ describe("host boundaries", () => {
 					)
 				: bw.run(command, options);
 		};
-		const { call } = load({ home, run, keystore: memoryKeystore(), now: () => clock });
+		const { call } = load({
+			home,
+			run,
+			keystore: memoryKeystore(),
+			now: () => clock,
+			reach: reachable,
+		});
 		const { ctx, prompts } = scriptedContext(["me@scch.at", MASTER, "", undefined]);
 		await expect(call({ action: "search", vault: "scch" }, ctx)).rejects.toThrow(
 			/private prompt was cancelled/,
@@ -1085,7 +1113,13 @@ describe("host boundaries", () => {
 						options,
 					)
 				: bw.run(command, options);
-		const { call } = load({ home, run, keystore: memoryKeystore(), now: () => clock });
+		const { call } = load({
+			home,
+			run,
+			keystore: memoryKeystore(),
+			now: () => clock,
+			reach: reachable,
+		});
 		const { ctx } = scriptedContext(["me@scch.at", MASTER, ""]);
 		const input = ctx.ui.input;
 		const dialog = Promise.withResolvers<string | undefined>();
