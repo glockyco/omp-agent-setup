@@ -29,6 +29,10 @@ Use supplied, verified evidence for manuscript work. Load [research-evidence](..
 5. Treat visual quality as part of the argument.
 6. Use a teaser or pipeline figure when the venue and the contribution call for one, such as a method whose steps a reader must follow in order.
 7. Keep tables readable and formatting consistent.
+8. Report results with their numbers and what they compare to, not with ratings such as "hard", "strong" or "far more effective".
+9. Say what the study does. State its limits once, in the threats to validity, not as "we do not claim" clauses in the abstract and introduction. Keep a claim the results support at its full strength.
+10. Name a technique or tool by the term its own papers use, and check the term before you write it.
+11. Use the author's published papers as the reference for word choice. Leave out words a researcher in the field wouldn't use there, such as "reach", "plugged in" or "forms the question".
 
 ## Paragraph Clarity Check (Important)
 
@@ -45,7 +49,7 @@ Use this quick test whenever the user asks whether a paragraph "flows" or is cle
    - Write down the evidence/explanation points under each paragraph.
    - Check mapping: topic sentence -> thesis, and evidence -> topic sentence.
    - Revise or remove any paragraph that cannot be mapped cleanly.
-3. If flow is still weak, add temporary section headers and explicit transition phrases during revision, then remove unnecessary headers before finalizing.
+3. If flow is still weak, add temporary section headers during revision and remove them before finalizing. Connect sentences through their content, not through phrases that only announce the next sentence.
 
 Source reference for this check:
 
