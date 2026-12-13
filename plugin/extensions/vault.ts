@@ -34,6 +34,8 @@ export interface VaultDeps {
 	run: ProcessRunner;
 	keystore: Keystore;
 	now: () => Date;
+	/** Resolves to undefined when the server answers, else to the connection error. */
+	reach: (server: string) => Promise<string | undefined>;
 }
 
 export type FileFormat = "raw" | "dotenv" | "header";
@@ -481,6 +483,16 @@ export class VaultService {
 				"bw config server",
 				config,
 				"Check the vault server URL and the Bitwarden CLI configuration, then retry this vault call.",
+			);
+		// bw contacts the server only after the person has typed the email and master password,
+		// so a host off the server's network would ask for them only to fail.
+		const unreachable = await this.#deps.reach(server);
+		if (unreachable)
+			throw bwFailure(
+				vault,
+				"Server check",
+				{ exitCode: 1, stdout: "", stderr: `Unable to fetch ${server}: ${unreachable}` },
+				"Check the network connection and the server URL, then retry this vault call.",
 			);
 		const email = await ask(ctx, `Email for the ${vault} vault (${server})`, false);
 		const password = await ask(ctx, `Master password for ${email} (${vault})`, true);
@@ -1220,5 +1232,19 @@ export default function vault(pi: ExtensionAPI): void {
 		run: runProcess,
 		keystore: createKeystore(process.platform, home, runProcess),
 		now: () => new Date(),
+		reach: reachServer,
 	})(pi);
+}
+
+async function reachServer(server: string): Promise<string | undefined> {
+	try {
+		// Any HTTP answer shows the host is reachable. bw reports a wrong URL itself.
+		const response = await fetch(`${server}/api/config`, { signal: AbortSignal.timeout(10_000) });
+		await response.body?.cancel();
+		return undefined;
+	} catch (error) {
+		const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+		const code = cause && typeof cause === "object" && "code" in cause ? ` (${cause.code})` : "";
+		return `${cause instanceof Error ? cause.message : String(cause)}${code}`;
+	}
 }
