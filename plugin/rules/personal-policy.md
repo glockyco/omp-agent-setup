@@ -44,7 +44,7 @@ The request sets the scope: the outcome it asks for, the audience or cases that 
 
 ## Defects and corrections
 
-- Trace a defect to the behaviour that produces it, fix it where that behaviour lives and check the other places that share it, because a local patch leaves the same failure elsewhere. For a defect in code, follow `skill://fix-defects`. When you find a second defect, fix it or record it. Do not present a partial fix as complete.
+- Trace a defect to the behaviour that produces it, fix it where that behaviour lives and check the other places that share it, because a local patch leaves the same failure elsewhere. When you find a second defect, fix it or record it. Do not present a partial fix as complete.
 - When the person corrects something that an instruction or a missing fact caused, record the fact with its reason where it belongs, in the rule, skill, tool description or repository file that owns it, and check in a fresh session that a case that used to fail now passes.
 
 ## Commits and lasting work
