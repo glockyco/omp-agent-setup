@@ -1,6 +1,6 @@
 ---
 name: tern
-description: Check or use the Mac or Korolev, including their desktop sessions and browser relay, hand a sign-in or CAPTCHA to the person, or create, observe or close a Tern session, such as a fresh OMP session for a check. Also for commands that need the Mac's desktop session, such as `gh`, Git over HTTPS or a plugin upgrade.
+description: Check or use the Mac, Korolev or the personal Windows desktop, including their desktop sessions and any configured browser relay. Hand off a sign-in or CAPTCHA, or create, observe or close a Tern session, such as a fresh OMP session for a check. Also for commands that need the Mac's desktop session, such as `gh`, Git over HTTPS or a plugin upgrade.
 ---
 
 # Tern
@@ -9,12 +9,14 @@ Use `tern <cmd> --help` for syntax. Run `tern whoami --json` to confirm the host
 
 ## Hosts
 
-| | Mac (`macbook-pro`) | Korolev (`korolev`) |
-| --- | --- | --- |
-| SSH probe | `ssh -o BatchMode=yes -o ConnectTimeout=8 macbook-pro true` | `ssh -o BatchMode=yes -o ConnectTimeout=8 korolev hostname`, because its SSH shell is PowerShell |
-| Desktop daemon | `ssh macbook-pro 'tern inspect --json'` | `ssh korolev 'tern inspect --json'` |
-| Browser relay | Brave | Edge |
-| Network | No FortiClient VPN | SSH only on the SCCH network or its FortiClient VPN |
+| | Mac (`macbook-pro`) | Korolev (`korolev`) | Personal Windows desktop (`desktop`) |
+| --- | --- | --- | --- |
+| SSH probe | `ssh -o BatchMode=yes -o ConnectTimeout=8 macbook-pro true` | `ssh -o BatchMode=yes -o ConnectTimeout=8 korolev hostname`, because its SSH shell is PowerShell | `ssh -o BatchMode=yes -o ConnectTimeout=8 desktop hostname`, because its SSH shell is PowerShell |
+| Desktop daemon | `ssh macbook-pro 'tern inspect --json'` | `ssh korolev 'tern inspect --json'` | `ssh desktop 'tern inspect --json'` |
+| Browser relay | Brave | Edge | None |
+| Network | No FortiClient VPN | SSH only on the SCCH network or its FortiClient VPN | Reachable over the tailnet |
+
+SSH to `desktop` logs in elevated. `TERN_DAEMON_SOCKET` routes SSH sessions to the person's unelevated Tern daemon. Never start a daemon over SSH. `desktop-ac` belongs to another account.
 
 Each check answers one question. The SSH probe shows the route to that host, and `tern inspect` shows that its desktop daemon answers. Neither shows that the browser relay, a sign-in or another service works, so check that service from the session that will use it before you claim access.
 
