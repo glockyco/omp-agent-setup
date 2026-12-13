@@ -18,6 +18,8 @@ Use `tern <cmd> --help` for syntax. Run `tern whoami --json` to confirm the host
 
 SSH to `desktop` logs in elevated. `TERN_DAEMON_SOCKET` routes SSH sessions to the person's unelevated Tern daemon. Never start a daemon over SSH. `desktop-ac` belongs to another account.
 
+On the desktop, `gh` and Git over HTTPS find the person's sign-in only in an unelevated program, so run them in a Tern session there. Over SSH they fail with HTTP 401 or a credential error, which says nothing about the sign-in.
+
 Each check answers one question. The SSH probe shows the route to that host, and `tern inspect` shows that its desktop daemon answers. Neither shows that the browser relay, a sign-in or another service works, so check that service from the session that will use it before you claim access.
 
 Korolev accepts SSH only while it's on the SCCH network or connected to the FortiClient VPN. Without the VPN, SSH to Korolev can authenticate and then drop with "Connection reset by peer", so check the VPN before looking for another cause. The Mac has no FortiClient VPN. Use an SCCH-only service, such as the `scch` vault, where it is reachable, which is on Korolev unless the Mac is on the SCCH network.
@@ -34,6 +36,8 @@ If `glab auth status --hostname gitlab.scch.at` reports no sign-in, run `glab au
 
 OMP's browser relay runs in Brave on the Mac and in Edge on Korolev, never Chrome, even where OMP's own messages say Chrome. A sign-in command such as `gh auth login` opens the desktop's default browser instead, which can differ from the relay browser.
 
+The desktop has no relay. To use a page there, open it in the Tern window's built-in browser with `tern browser`, not in the Mac's relay browser, which has other sign-ins. Joining a server or group through an invite link changes the person's account, so ask before you open one.
+
 When the person has to sign in, approve or solve a CAPTCHA, open the page where they can reach it, in the relay browser or a Tern pane on their desktop, and leave it at the prompt. Tell them where it is and wait. After they confirm, check the page or the service again before you continue, because the confirmation can arrive before the sign-in finished.
 
 ## Cross-host failures
@@ -48,6 +52,8 @@ Check in this order:
    test -r "$local_file" &&
      ssh macbook-pro 'umask 077; set -C; cat > "$HOME/tern-input.txt"' < "$local_file"
    ```
+
+After a Tern update on Windows, the open tabs can end up in a second window that isn't shown, behind the update's dialog. Their programs keep running. Find both windows and their keys in `tern inspect --json`, move each tab into the shown window with `tern move BLOCK window KEY --whole-tab`, then close the empty window.
 
 ## Fresh OMP check
 
