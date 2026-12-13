@@ -7,4 +7,4 @@
 
 ## 2. Release
 
-- [ ] 2.1 Release the check with the plugin's next version.
+- [x] 2.1 Release the check with the plugin's next version.

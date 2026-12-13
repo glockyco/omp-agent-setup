@@ -8,4 +8,4 @@
 ## 2. Check and release
 
 - [x] 2.1 In a fresh session on a synthetic vault, verify that a waiting follow-up before the skill read is refused and that the retry after the read writes the task.
-- [ ] 2.2 Release the gate with the plugin's next version.
+- [x] 2.2 Release the gate with the plugin's next version.
