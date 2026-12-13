@@ -35,11 +35,33 @@ type[(scope)]: imperative summary
 
 Explain breaking changes in the body rather than marking the subject.
 
-For other origins, consult the project's CONTRIBUTING, AGENTS.md, pull request template and recent history for commit subjects and pull request titles and bodies. Keep the causal body and no-push rules, and commit only where the project allows it, as described above.
+For other origins, follow the project's CONTRIBUTING, AGENTS.md, pull request template and recent history for subjects, bodies, language and pull request titles and bodies. Where its history has subject-only commits, as in an Overleaf project shared with co-authors, write subject-only commits. Keep the no-push rule, and commit only where the project allows it, as described above.
 
 The repository's hooks and CI define its permitted types, scopes, generated-file rules, and release policy. Do not repeat them here.
 
-Every commit needs a body that explains **why** the change exists: the failure, constraint, invariant, or need behind it. Do not just list edited files or restate the subject. Name the work a commit does, not its task number in a plan, because task numbers repeat across changes and plans get renumbered.
+In a repository without `origin` or with a `glockyco` GitHub `origin`, every commit needs a body that explains **why** the change exists: the failure, constraint, invariant, or need behind it. The tool rejects a commit without one there. Name the work a commit does, not its task number in a plan, because task numbers repeat across changes and plans get renumbered.
+
+Write the body as a colleague would, in a few plain sentences:
+
+- Don't restate the diff or list what each line changed.
+- Don't describe people in the third person, by role or background, such as "contributors", "engineers" or "Johann works on this as SCCH staff". Name a person only when the reader needs it, as in "Apply Alexander's comments".
+- Don't justify a change with who made it or what they did elsewhere.
+
+Weak message in an Overleaf paper whose history has no bodies:
+
+```text
+Add SCCH affiliation and COMET acknowledgment
+
+Johann works on the resubmission as SCCH staff, so he carries the
+University of Klagenfurt and SCCH affiliations and the paper names
+SCCH's COMET funding, as in his other recent papers.
+```
+
+Better message there:
+
+```text
+Add SCCH affiliation and COMET acknowledgment
+```
 
 Weak body:
 
@@ -75,7 +97,7 @@ explicitly.
 
 ## Use structured transport
 
-Use `personal_commit` for preview, commit, and amend. Pass the subject and body as separate structured fields. Do not put escaped `\\n` sequences in either field.
+Use `personal_commit` for preview, commit, and amend. Pass the subject and body as separate structured fields, and omit the body for a subject-only commit. Do not put escaped `\\n` sequences in either field.
 
 Use the absolute work tree path for `repo` when you name a target, even for preview. Omit it to use the OMP session directory, not the current shell directory. Check the verified root in the tool result.
 

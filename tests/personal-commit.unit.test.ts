@@ -37,18 +37,22 @@ describe("structured input", () => {
 		);
 	});
 
-	test("requires a single-line subject at the stated limit and a causal body", () => {
+	test("requires a single-line subject at the stated limit", () => {
 		for (const subject of ["", " ", "first\rsecond", "first\nsecond", "x".repeat(73)]) {
 			expect(() => parseCommitInput({ action: "preview", subject, body: "Reason." })).toThrow(
 				/subject/,
 			);
 		}
-		expect(() =>
-			parseCommitInput({ action: "preview", subject: "x".repeat(72), body: " \n" }),
-		).toThrow(/body/);
 		expect(
 			parseCommitInput({ action: "preview", subject: "x".repeat(72), body: "Reason." }).subject,
 		).toHaveLength(72);
+	});
+
+	test("writes a subject-only message when the body is omitted or blank", () => {
+		for (const body of [undefined, "", " \n"]) {
+			const input = parseCommitInput({ action: "preview", subject: "Fix typos", body });
+			expect(formatCommitMessage(input)).toBe("Fix typos\n");
+		}
 	});
 });
 
@@ -224,6 +228,11 @@ describe("Git transport", () => {
 				runner,
 			),
 		).rejects.toThrow(/Conventional/);
+		for (const body of [undefined, "", " \n"]) {
+			await expect(
+				executeCommit({ action: "preview", subject: "fix: typos", body }, root, runner),
+			).rejects.toThrow(/body is required/);
+		}
 		await expect(
 			executeCommit(
 				{ action: "preview", subject: "feat(api): explain", body: "Reason." },
@@ -259,7 +268,13 @@ describe("Git transport", () => {
 		);
 		expect(repository).toBe(root);
 		expect(message).toStartWith("[DOCS] Describe setup\n\n");
-		expect(calls).toEqual([
+		const subjectOnly = await executeCommit(
+			{ action: "preview", subject: "Fix typos", repo: root },
+			"/unused",
+			runner,
+		);
+		expect(subjectOnly.message).toBe("Fix typos\n");
+		expect(calls.slice(0, 2)).toEqual([
 			["rev-parse", "--show-toplevel"],
 			["remote", "get-url", "origin"],
 		]);
