@@ -8,6 +8,7 @@ export type CommitAction = "commit" | "amend" | "preview";
 export interface CommitInput {
 	action: CommitAction;
 	subject: string;
+	/** Why the change exists. Empty for a subject-only message. */
 	body: string;
 	/** Absolute target path. Omit it to use the session directory. */
 	repo?: string;
@@ -29,7 +30,7 @@ const LINE_LENGTH = 72;
 export function parseCommitInput(params: Partial<Record<keyof CommitInput, unknown>>): CommitInput {
 	const action = params.action;
 	const subject = params.subject;
-	const body = params.body;
+	const body = params.body ?? "";
 	if (action !== "commit" && action !== "amend" && action !== "preview") {
 		throw new Error("action must be commit, amend, or preview");
 	}
@@ -45,9 +46,6 @@ export function parseCommitInput(params: Partial<Record<keyof CommitInput, unkno
 		throw new Error(`subject must be ${LINE_LENGTH} characters or less`);
 	}
 	if (/[\r\n]/u.test(subject)) throw new Error("subject must be one line");
-	if (!body.trim()) {
-		throw new Error("commit body is required and must explain why the change exists");
-	}
 	const repo = params.repo;
 	if (repo !== undefined) {
 		if (
@@ -119,7 +117,8 @@ export function wrapBody(body: string, lineLength = LINE_LENGTH): string {
 }
 
 export function formatCommitMessage(input: Pick<CommitInput, "subject" | "body">): string {
-	return `${input.subject.trim()}\n\n${wrapBody(input.body)}\n`;
+	const body = wrapBody(input.body);
+	return body ? `${input.subject.trim()}\n\n${body}\n` : `${input.subject.trim()}\n`;
 }
 
 /**
@@ -177,6 +176,9 @@ export async function executeCommit(
 		}
 		if (!SUBJECT_PATTERN.test(input.subject)) {
 			throw new Error("subject must match Conventional Commits: type[(scope)]: summary");
+		}
+		if (!input.body.trim()) {
+			throw new Error("commit body is required here and must explain why the change exists");
 		}
 	}
 	const message = formatCommitMessage(input);
@@ -236,11 +238,16 @@ export default function personalCommit(pi: ExtensionAPI): void {
 		name: "personal_commit",
 		label: "Personal Commit",
 		description:
-			"Preview, create, or amend a local Git commit from separate subject and causal body fields. Uses Conventional Commits for glockyco GitHub repositories and repositories without origin. Does not stage or push.",
+			"Preview, create, or amend a local Git commit from a subject and a causal body. Uses Conventional Commits and requires the body for glockyco GitHub repositories and repositories without origin. Does not stage or push.",
 		parameters: z.object({
 			action: z.enum(["commit", "amend", "preview"] as const),
 			subject: z.string().describe(`one line, at most ${LINE_LENGTH} characters`),
-			body: z.string().describe("why the change exists, not who asked for it"),
+			body: z
+				.string()
+				.optional()
+				.describe(
+					"why the change exists, not who asked for it. Required for glockyco GitHub repositories and repositories without origin. Elsewhere, omit it where the repository's history has no bodies",
+				),
 			repo: z
 				.string()
 				.optional()
