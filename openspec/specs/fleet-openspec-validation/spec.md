@@ -159,7 +159,7 @@ Native generation, reusable validation and retained Nix execution SHALL use the 
 
 #### Scenario: The package's Node floor changes
 
-- **WHEN** OpenSpec is selected at 2.3.0
+- **WHEN** OpenSpec is selected at 2.4.1
 - **THEN** the native generator, reusable workflow and retained Nix package use Node 22.20.0 or newer
 
 ### Requirement: Coordinated OpenSpec update artifacts
