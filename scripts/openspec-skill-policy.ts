@@ -355,6 +355,16 @@ The installed workflows do not run project-configured lifecycle actions. If the 
 
 `,
 			);
+			replace(
+				/^- See or change the artifact workflow:/m,
+				"- To save approved project guidance, read `project-config.md`.\n- See or change the artifact workflow:",
+			);
+			break;
+		case "openspec/references/project-config.md":
+			replace(
+				/^Save guidance only[^\n]+/m,
+				`First follow \`${rootReference}\`. Save lasting project guidance only after the user approves its wording and scope. Check the real target and stop if it escapes the selected OpenSpec root.`,
+			);
 			break;
 		case "openspec/references/where-things-stand.md":
 			replace(

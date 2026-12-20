@@ -7,7 +7,7 @@ compatibility: Requires openspec CLI.
 metadata:
   author: openspec
   version: "1.0"
-  references: "eac6a9f83d3b"
+  references: "0d38a532e6f8"
 ---
 
 Use a focused workflow directly when the request clearly matches one. Use this router for help, status, ambiguous requests or requests spanning several steps.

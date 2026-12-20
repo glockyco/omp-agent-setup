@@ -1,13 +1,13 @@
 # Answers to common questions
 
-Use this when the user asks how OpenSpec works or how to set it up. Check an answer against the CLI's own help (`openspec <command> --help`) before you rely on a flag.
+Check an answer against the CLI's own help (`openspec <command> --help`) before you rely on a flag.
 
 ## Where things live
 
 - `openspec/specs/<capability>/spec.md`: how the system behaves today, as requirements with scenarios.
 - `openspec/changes/<name>/`: one planned change. Usually `proposal.md`, `specs/` (the spec updates), `design.md` (optional), and `tasks.md`.
 - `openspec/changes/archive/`: finished changes.
-- `openspec/config.yaml`: the project's schema, `context` lines every agent reads, and per-artifact `rules`.
+- `openspec/config.yaml`: the project's schema, workflow guidance, and linked presets.
 
 ## Checking things
 
@@ -23,8 +23,9 @@ If configuration work needs project state, first follow `skill://openspec/refere
 
 Get the OpenSpec skills through OMP's managed `personal@glockyco` plugin. Follow its upgrade procedure in the [plugin README](https://github.com/glockyco/omp-agent-setup#upgrade). Do not refresh or install project copies. For an explicit request to inspect the OpenSpec CLI, `openspec update --help` and `openspec update --dry-run --json` are read-only.
 
-- Teach agents something about this project: add a short line under `context` in `openspec/config.yaml`. Edit the file only after the user approves the wording.
+- To save approved project guidance, read `project-config.md`.
 - See or change the artifact workflow: `openspec schemas` lists the schemas, `openspec templates` shows where each artifact's template comes from.
+- Use the same setup in several projects: share it as a preset.
 
 ### Inspect configured actions
 

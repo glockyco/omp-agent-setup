@@ -70,10 +70,18 @@ test("real native generation/check preserves all checkout bytes and non-OpenSpec
 	expect(readdirSync(skillRoot).sort()).toEqual([...generated, "personal"]);
 	expect(readdirSync(join(skillRoot, "openspec/references")).sort()).toEqual([
 		"answers.md",
+		"project-config.md",
 		"root.md",
 		"where-things-stand.md",
 		"without-skills.md",
 	]);
+	const projectConfig = readFileSync(
+		join(skillRoot, "openspec/references/project-config.md"),
+		"utf8",
+	);
+	expect(projectConfig).toContain("skill://openspec/references/root.md");
+	expect(projectConfig).toContain("only after the user approves its wording and scope");
+	expect(projectConfig).toContain("stop if it escapes the selected OpenSpec root");
 	expect(existsSync(join(root, "plugin/commands"))).toBe(false);
 	for (const skill of generated) {
 		for (const entry of readdirSync(join(skillRoot, skill), {
