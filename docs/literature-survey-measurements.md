@@ -1,8 +1,8 @@
-# Evidence
+# Literature survey measurements
 
 ## Source and method
 
-The source and the method are those of [the access change](../improve-research-evidence-access/evidence.md): the OMP session transcripts of one Windows host from 2026-09-03 to 2026-11-23. This file adds the numbers on how works were found. The transcripts cover private work, so it holds counts only.
+The numbers come from the OMP session transcripts of one Windows host, from 2026-09-03 to 2026-11-23: 1,297 transcript files, 1,099 of them from subagents, with 141,042 tool calls. A script read every tool call and its result and classified each URL by host and purpose. The transcripts cover private work, so this file holds counts only.
 
 ## How searches ran
 
