@@ -9,6 +9,8 @@ Ask the person through a card in Plannotator, not in the chat, even for a yes-or
 
 The person answers from the card, not from the chat, so a card has to stand on its own. Ask only for the decision, approval or fact you need and say what the answer affects. Include what the person needs to answer: the current wording or state, the proposal, the feedback each change addresses, every candidate the decision depends on and, for a visual change, the matching views or a live preview. Before you open the card, read it as someone who hasn't seen the chat. Do not invent options or recommend an answer to a factual question. You do not need the comparison workflow to ask for a fact or for approval of a settled plan.
 
+Ask once for one piece of work. When approving the material leads straight to publishing or applying it, prepare the publication and its dry run first. Then show the material with exactly what will go live, and ask for both in one question. Ask again only if the material or the publication changes after the answer.
+
 Use `:::question-text` when you need an answer in the recipient's own words:
 
 ```markdown
