@@ -73,9 +73,32 @@ describe("question card reminder", () => {
 		expect(
 			gate.stop([
 				user("Finish the change."),
-				reply("The change is committed. Say if you want me to archive it."),
+				reply("The change is ready. Please confirm the new name before I merge it."),
 			]),
 		).toEqual(reminded);
+	});
+
+	test("a closing question asks the person even when it names neither side", () => {
+		const gate = bind();
+		expect(
+			gate.stop([
+				user("Plan a party planner."),
+				reply("I read the save format. What should the first version let a player do?"),
+			]),
+		).toEqual(reminded);
+	});
+
+	test("offers, requests to report back and questions meant for someone else wait for no decision", () => {
+		const gate = bind();
+		for (const text of [
+			"The table is done. If you want, I can also color the links.",
+			"The change is committed. Say if you'd rather keep the old name.",
+			"Install both apps, then tell me when they are ready and I'll pair them.",
+			"The draft asks Mario:\n\n- Which project pays for the trip?\n\nIt is saved in Drafts.",
+			"When to reset is your call. The numbers above don't change until then.",
+		]) {
+			expect(gate.stop([user("Go ahead."), reply(text)])).toBeUndefined();
+		}
 	});
 
 	test("a turn that opened a Plannotator review is left alone, whether through the tool or a command", () => {
@@ -152,18 +175,6 @@ describe("question card reminder", () => {
 				reply("The export lists the roles. I can't say whether they match the game."),
 			]),
 		).toBeUndefined();
-		expect(
-			gate.stop([
-				user("Clean up the server."),
-				reply("I didn't stop the server; say if you want it shut down."),
-			]),
-		).toEqual(reminded);
-		expect(
-			gate.stop([
-				user("Keep the restructure."),
-				reply("I'll do both in that order, unless you'd rather keep the restructure separate."),
-			]),
-		).toEqual(reminded);
 	});
 
 	test("the stop after the reminder's continuation ends the turn, so a reply that still cannot use a card is not reminded twice", () => {

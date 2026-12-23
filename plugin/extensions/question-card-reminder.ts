@@ -1,44 +1,21 @@
 import type { ExtensionAPI, SessionMessage } from "@oh-my-pi/pi-coding-agent";
 
 const SKILL = "skill://question-cards";
-export const REMINDER = `Your last reply may ask the person for something, because it contains wording such as a question mark or "tell me which". If it waits for their answer, decision or approval, ask for that through a Plannotator question card as ${SKILL} describes, then end the turn. If it waits for nothing, or the question already waits in an open card, end the turn. Don't turn a decision you already made into a question. If Plannotator cannot open, say so and name the card file.`;
+export const REMINDER = `Your last reply seems to ask the person for a decision in chat. If it does, ask through a Plannotator question card as ${SKILL} describes, then end the turn. If it waits for nothing, or the question already waits in an open card, end the turn without another explanation. Don't turn a decision you already made into a question. If Plannotator cannot open, say so and name the card file.`;
 export const ASK_REFUSAL = `Ask the person through a Plannotator question card as ${SKILL} describes, not through the ask tool. If Plannotator cannot open, ask in chat and name the card file.`;
 
-const QUESTION = /\?(?=\s|$|["')\]*_])/;
-// Requests and offers that wait for an answer without a question mark, each seen in real replies.
-const REQUEST = new RegExp(
-	`\\b(?:${[
-		"tell me",
-		"let me know",
-		"say so",
-		"(?:if|unless) you(?:['’]d| would) rather",
-		"(?:if|unless) you(?:['’]d)? prefer",
-		"unless you (?:want|say)",
-		"if (?:that|this) works for you",
-		"go-ahead",
-		"your call",
-		"I need you to",
-		"please (?:also )?(?:confirm|decide|choose|pick|approve|answer|tell|let me|check)",
-		"(?:whenever|when|once) you(?:['’]re| are) ready",
-		"whenever you (?:say|want)",
-		"(?:the|one|a|first|only) (?:open )?question (?:is|for you)",
-		"decision for you",
-		"send (?:them|it) over",
-		"ask me to",
-		"if you (?:want|like)\\b[^.\\n]{0,100}\\bI(?:['’]ll| can| could| would|['’]d)",
-		"I (?:can|could)\\b[^.\\n]{0,120}\\bif you(?:['’]d)? (?:want|like)",
-	].join("|")})\\b`,
-	"i",
-);
-// "Say which" asks only as an instruction to the person, not in "I can't say whether".
-const SAY =
-	/(?:^|[.!?:;,]\s+|[-*]\s+|\b(?:just|please)\s+)say (?:which|whether|if|what|how|when)\b/im;
+// A question put to the person names them or the agent, such as "Should I publish?" or "Which do you want?".
+const ADDRESSED =
+	/\b(?:(?:should|shall|may|can|could|do) I|(?:do|would|did|will|can|could|have|are|should) you|you (?:want|prefer|like|need))\b[^.!?\n]*\?/i;
+// A decision asked for without a question mark. Offers ("if you want, I can") and requests to report
+// back ("tell me when it's done") wait for no decision, so they are left out.
+const REQUEST =
+	/\b(?:(?:tell me|let me know) (?:which|whether|what|if you(?:['’]d| would| want| prefer))|please (?:also )?(?:confirm|decide|choose|pick|approve))\b/i;
 
 /**
- * Whether text the person reads asks them something: a question mark that ends a sentence, or a
- * request or offer such as "tell me which" or "if you'd rather". Code, quotations, quoted text,
- * headings, table rows and links are left out, because their question marks are not addressed to
- * the person.
+ * Whether a reply waits for the person's decision: a question that addresses them, a question the
+ * reply ends on, or a request such as "tell me which". Code, quotations, quoted text, headings,
+ * table rows and links are left out, because their question marks are not addressed to the person.
  */
 export function asksInChat(text: string): boolean {
 	const prose = text
@@ -46,8 +23,9 @@ export function asksInChat(text: string): boolean {
 		.replace(/`[^`\n]*`/g, " ")
 		.replace(/^(?:>|#{1,6}\s|\s*\|).*$/gm, " ")
 		.replace(/\bhttps?:\/\/\S+/g, " ")
-		.replace(/"[^"\n]*"|“[^”\n]*”/g, " ");
-	return QUESTION.test(prose) || REQUEST.test(prose) || SAY.test(prose);
+		.replace(/"[^"\n]*"|“[^”\n]*”/g, " ")
+		.trim();
+	return ADDRESSED.test(prose) || REQUEST.test(prose) || /\?[)*_]*$/.test(prose);
 }
 
 /** True when a call in the message opened a Plannotator review, directly or as a command. */

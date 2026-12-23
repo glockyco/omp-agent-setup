@@ -18,7 +18,7 @@ On Windows, run `& .\.venv\Scripts\python.exe -m pip install --only-binary=:all:
 
 ## Planning
 
-Use OpenSpec for permanent behavior changes. Read the relevant [accepted spec](openspec/specs), create one change, run `openspec validate <change> --strict`, and include the completed archive and accepted specs in the implementation pull request. OpenSpec is the [sole tracked planning workflow](openspec/specs/repository/planning-state/spec.md).
+Use OpenSpec for permanent changes to behavior that code produces or a host must provide. The rules and skills are the only source of their own text, so change them directly and explain why in the commit. Read the relevant [accepted spec](openspec/specs), create one change, run `openspec validate <change> --strict`, and include the completed archive and accepted specs in the implementation pull request. OpenSpec is the [sole tracked planning workflow](openspec/specs/repository/planning-state/spec.md).
 
 Run `bun run sync:openspec-adapters` to regenerate the OpenSpec skills and version mirrors. Review and include the generated diff. Do not hand-edit or format generated files, run `openspec init` in a consumer, or add project copies or command aliases. Use `bun run check:openspec-adapters` for a read-only freshness check. Consumers follow the [portable validation recipe](README.md#validate-openspec-in-another-repository). Keep `lib.openspecCheck` working for phd-thesis and test-generalization under the [fleet validation contract](openspec/specs/fleet-openspec-validation/spec.md).
 
