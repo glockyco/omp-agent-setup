@@ -49,6 +49,8 @@ Regenerate the lockfile with the selected Bun when native dependencies change. F
 
 Prepare one pull request with the runtime change, matching version bumps in the same commit, and the completed OpenSpec archive and accepted specs. [Version rules](openspec/specs/plugin-update-automation/spec.md#requirement-version-signalled-marketplace-releases) identify the declarations and when a bump is required.
 
+Collect changes that can wait into one release a week, because each release reaches open sessions only after a restart. Release a fix on its own when it stops work or gives wrong results.
+
 Use installed-release CI for routine acceptance. For changed visual behavior, also verify the actual interface in fresh Tern-managed OMP sessions on Korolev and macbook-pro. Do not substitute isolated probes for that check or repeat routine release smoke on both hosts.
 
 Merge a requested pull request once its required checks pass against the current default branch. No separate merge approval is needed. The merge publishes the plugin. Tag that published commit with immutable `vX.Y.Z` for traceability. Roll back by publishing known-good content as a newer version. See the [release contract](openspec/specs/plugin-update-automation/spec.md#requirement-deliberate-runtime-release) and [upgrade instructions](README.md#upgrade).
