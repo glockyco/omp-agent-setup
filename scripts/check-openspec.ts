@@ -14,9 +14,9 @@ export function workflowGate(root: string): string {
 
 export async function checkOpenSpec(
 	repository: string,
-	workspace = repository,
-	root = ".",
-	cli = join(repository, "node_modules/@fission-ai/openspec/bin/openspec.js"),
+	workspace: string,
+	root: string,
+	cli: string,
 ): Promise<number> {
 	const script = workflowGate(repository);
 	for (const prospective of ["0", "1"]) {
@@ -39,5 +39,3 @@ export async function checkOpenSpec(
 	}
 	return 0;
 }
-
-if (import.meta.main) process.exitCode = await checkOpenSpec(join(import.meta.dir, ".."));
