@@ -460,7 +460,10 @@ class TerminalTests(unittest.TestCase):
             "if sys.platform == 'win32' else 0); "
             "print(worker.pid)"
         )
-        with tempfile.TemporaryDirectory() as foreign_home, patch.dict(os.environ, {"OMP_BIN": str(executable)}):
+        # Both OMP and Nix Python can launch a different executable image.
+        image = Path(psutil.Process().exe()).resolve()
+        runtime = {"OMP_BIN": str(executable), "OMP_PROCESS_IMAGE": str(image)}
+        with tempfile.TemporaryDirectory() as foreign_home, patch.dict(os.environ, runtime):
             profile = Profile()
             workers = []
             try:
