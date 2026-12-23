@@ -60,7 +60,7 @@ SCCH search includes sent and filed mail. Use words or the start of a word in th
 
 ### Request a secret
 
-Use `vault --help` to find a Bitwarden entry and request its field as a private file. Pass the file without reading its value into the conversation. The main session handles interactive unlock and approval. See [headless access](openspec/specs/vault-access/spec.md#requirement-headless-vault-handoff) for subagents.
+Use `vault --help` to find a Bitwarden entry and request its field as a private file. Pass the file without reading its value into the conversation. The main session handles interactive unlock and approval.
 
 The cached unlock expires at local midnight. Delivery files are removed when a later session starts or a vault call detects expiry, or when you lock the vault. No timer deletes them at midnight. Redaction covers registered literal values of at least six characters other than usernames in hooked text. It does not cover encoded values, images or output saved outside the hooks. Same-user code can read the delivery files.
 
@@ -109,17 +109,19 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 exit $LASTEXITCODE
 ```
 
-See the [fleet validation contract](openspec/specs/fleet-openspec-validation/spec.md) for version parity and the retained Nix interface.
+Existing Nix callers can still use [`lib.openspecCheck`](flake.nix) for strict active and archived validation. Use the shared workflow for prospective specs.
 
 ## Change the plugin
 
-Follow [AGENTS.md](AGENTS.md) to set up the development tools, run checks and prepare a release. The [accepted specs](openspec/specs) describe the behavior to preserve.
+Follow [AGENTS.md](AGENTS.md) to set up the development tools, run checks and prepare a release.
 
 ### Coordinate an OpenSpec update
 
 New OpenSpec releases appear under Pending Approval on the [Dependency Dashboard](https://github.com/glockyco/omp-agent-setup/issues/5). Use the entry as a release notice. Leave it unchecked rather than opening a dependency-only pull request.
 
-Update the exact OpenSpec dependency in `package.json` and regenerate `bun.lock` with the pinned Bun. Refresh the [Nix package lock and hashes](nix/openspec) for the same release. Run `bun run sync:openspec-adapters` to regenerate the workflow and hook version pins and the skill adapters. Review the changes together and run the [repository checks](AGENTS.md#checks). Do not source Nix OpenSpec from `llm-agents`. The dependency update does not authorize publication or a host upgrade.
+Update the exact OpenSpec dependency in `package.json` and regenerate `bun.lock` with the pinned Bun. Refresh the [Nix package lock and hashes](nix/openspec) for the same release. Run `bun run sync:openspec-adapters` to regenerate the workflow and hook version pins and the skill adapters. Review the generated files instead of editing or formatting them by hand. Run the [repository checks](AGENTS.md#checks). Do not source Nix OpenSpec from `llm-agents`. The dependency update does not authorize publication or a host upgrade.
+
+Use a Node version supported by the selected OpenSpec release wherever the CLI runs. Keep archive validation available in any version you select.
 
 ## License
 
