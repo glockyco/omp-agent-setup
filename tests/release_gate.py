@@ -238,12 +238,17 @@ def profile_omp_processes(executable, home):
     import psutil
 
     name = executable.name.casefold()
+    uid = os.geteuid() if os.name == "posix" else None
     for candidate in psutil.process_iter(["name"]):
         candidate_name = candidate.info["name"]
         if not candidate_name or candidate_name.casefold() != name:
             continue
         try:
             process = psutil.Process(candidate.pid)
+            # The gate does not launch workers as another account. macOS can
+            # expose a foreign process's image while denying its environment.
+            if uid is not None and process.uids().effective != uid:
+                continue
             try:
                 image = Path(process.exe())
             except psutil.AccessDenied:
