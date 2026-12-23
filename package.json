@@ -6,7 +6,7 @@
   "description": "Personal Oh My Pi plugin source and release checks.",
   "scripts": {
     "ci": "bun run check:toolchain && bun run check:lint && bun run check:types && bun run check:dead && bun run check:release && bun run check:test && bun run check:openspec-adapters && bun run check:audit && bun run check:installed-release",
-    "check:local": "bun run check:toolchain && bun run check:lint && bun run check:types && bun run check:dead && bun run check:release && bun run check:test:unit && bun run check:openspec-adapters && bun run check:openspec",
+    "check:local": "bun run check:toolchain && bun run check:lint && bun run check:types && bun run check:dead && bun run check:release && bun run check:test:unit && bun run check:openspec-adapters",
     "check:lint": "biome ci .",
     "check:types": "tsc --noEmit",
     "check:dead": "knip",
@@ -17,7 +17,6 @@
     "check:toolchain": "bun scripts/check-toolchain.ts",
     "check:openspec-adapters": "bun scripts/openspec-adapters.ts check",
     "sync:openspec-adapters": "bun scripts/openspec-adapters.ts sync",
-    "check:openspec": "bun scripts/check-openspec.ts",
     "check:installed-release": "bun scripts/check-installed-release.ts",
     "setup:release-omp": "bun scripts/setup-release-omp.ts",
     "sync:release-omp": "bun scripts/sync-release-omp.ts",

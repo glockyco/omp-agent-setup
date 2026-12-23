@@ -42,9 +42,9 @@ class CiPathClassification(unittest.TestCase):
     def required(self):
         return CLASSIFIER.native_required("pull_request", self.base, self.commit(), self.root)
 
-    def test_markdown_and_all_openspec_artifacts_skip(self):
+    def test_only_repository_markdown_skips(self):
         unusual = "nested/new line\nquoted name.md" if os.name != "nt" else "nested/spaced name.md"
-        for path in ["guide.markdown", unusual, "openspec/config.yaml", "openspec/data.bin"]:
+        for path in ["guide.markdown", unusual]:
             self.put(path)
         self.assertFalse(self.required())
 
@@ -64,7 +64,7 @@ class CiPathClassification(unittest.TestCase):
         self.assertTrue(self.required())
 
     def test_unknown_paths_and_case_are_conservative(self):
-        for path in ["unknown", "UPPER.MD", ".github/workflows/ci.yml", "openspec-other/data.yaml"]:
+        for path in ["unknown", "UPPER.MD", ".github/workflows/ci.yml", "docs/settings.yaml"]:
             with self.subTest(path=path):
                 self.put(path)
                 self.assertTrue(self.required())

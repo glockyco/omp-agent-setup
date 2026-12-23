@@ -1,5 +1,4 @@
 import {
-	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -107,9 +106,8 @@ export async function openspecAdapters(
 	try {
 		const project = join(scratch, "project");
 		const home = join(scratch, "home");
-		mkdirSync(join(project, "openspec"), { recursive: true });
+		mkdirSync(project);
 		mkdirSync(home);
-		cpSync(join(root, "openspec/config.yaml"), join(project, "openspec/config.yaml"));
 		const child = Bun.spawn([...cli, "init", "--scope", "project", "--tools", "oh-my-pi", "."], {
 			cwd: project,
 			env: {

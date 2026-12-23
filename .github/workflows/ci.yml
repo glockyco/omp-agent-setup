@@ -31,8 +31,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/classify_ci_paths.py
 
-  openspec:
-    uses: ./.github/workflows/openspec.yml
   nix-openspec:
     runs-on: ubuntu-latest
     steps:

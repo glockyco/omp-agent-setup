@@ -43,7 +43,6 @@ test("real native generation/check preserves all checkout bytes and non-OpenSpec
 	put(root, "plugin/package.json", "{}");
 	put(root, "plugin/skills/personal/SKILL.md", "not generated");
 	put(root, "plugin/commands/opsx-propose.md", "retired");
-	put(root, "openspec/config.yaml", readFileSync(join(repository, "openspec/config.yaml"), "utf8"));
 	const mirrors = new Map<string, string>();
 	const version = JSON.parse(readFileSync(join(repository, "package.json"), "utf8")).devDependencies[
 		"@fission-ai/openspec"
@@ -453,12 +452,9 @@ test("local gate separates expensive CI checks and stops on a local failure", as
 		"check:release",
 		"check:test:unit",
 		"check:openspec-adapters",
-		"check:openspec",
 	];
 	const complete = [
-		...local
-			.filter(name => name !== "check:openspec")
-			.map(name => (name === "check:test:unit" ? "check:test" : name)),
+		...local.map(name => (name === "check:test:unit" ? "check:test" : name)),
 		"check:audit",
 		"check:installed-release",
 	];

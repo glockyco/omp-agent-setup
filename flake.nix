@@ -36,7 +36,7 @@
             name = "sync-openspec-adapters";
             text = ''
               repo="$PWD"
-              if [ ! -f "$repo/plugin/package.json" ] || [ ! -f "$repo/openspec/config.yaml" ]; then
+              if [ ! -f "$repo/plugin/package.json" ]; then
                 echo "Run this from the repository root." >&2
                 exit 1
               fi
@@ -53,8 +53,8 @@
         }
       );
 
-      # Retain this check for existing flake consumers. New consumers use the
-      # reusable workflow described in openspec/specs/fleet-openspec-validation/spec.md.
+      # Retain this check for existing flake consumers. New consumers use
+      # .github/workflows/openspec.yml.
       lib.openspecCheck =
         {
           pkgs,
@@ -158,14 +158,6 @@
                 touch "$out"
               '';
 
-          # Keep the consumer interface exercised by the full flake check.
-          # Hosted artifact validation uses the reusable workflow instead.
-          openspec-contracts = self.lib.openspecCheck {
-            inherit pkgs;
-            src = ./.;
-            name = "personal-omp-plugin-openspec-contracts";
-          };
-
           openspec-adapters =
             pkgs.runCommand "personal-omp-plugin-openspec-adapters"
               {
@@ -176,7 +168,6 @@
                     ./.github/workflows/openspec.yml
                     ./README.md
                     ./package.json
-                    ./openspec/config.yaml
                     ./plugin
                     ./scripts/check-toolchain.ts
                     ./scripts/openspec-adapters.ts

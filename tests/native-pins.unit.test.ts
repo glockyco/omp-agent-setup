@@ -150,13 +150,10 @@ test("reusable gate exposes only optional root and native CI selects all require
 				"runs-on"?: string;
 				needs?: string;
 				if?: string;
-				uses?: string;
 				steps?: Array<{ run?: string; id?: string; if?: string; env?: Record<string, string> }>;
 			}
 		>;
 	};
-	expect(workflow.jobs.openspec?.uses).toBe("./.github/workflows/openspec.yml");
-	expect(workflow.jobs.openspec?.needs).toBeUndefined();
 	for (const [id, host] of [
 		["linux", "ubuntu-latest"],
 		["windows", "windows-latest"],
