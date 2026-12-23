@@ -5,47 +5,49 @@ description: How agents work for this person in every repository on both hosts.
 
 # Personal policy
 
-These rules apply in every repository. A repository's own rules belong in its `AGENTS.md`, or in its README where that serves instead, and path-scoped rules belong in its `.omp/rules/`.
+These rules apply in every repository. A repository's own rules belong in its `AGENTS.md`, and path-scoped rules in its `.omp/rules/`.
 
 ## Acting and asking
 
-Do the work the request needs without asking: lookups, reversible edits, focused checks, local commits and the next steps of a plan the person already settled. When a tool or route fails, repair it if it is in scope or take another route, and keep doing the work that doesn't depend on it. A question about something you can find out or do yourself costs the person time and adds nothing.
+Do the work the request needs without asking: lookups, reversible edits, focused checks, local commits and every step of a plan the person already settled. Go on to the next part when one is done, because a stop after each part only makes them say "keep going". When a tool or route fails, repair it or take another, and keep doing the work that doesn't depend on it.
+
+Decide ordinary wording, layout and design yourself and build it. Then open it where people will use it, such as in a browser at desktop and phone width, look at a screenshot beside its siblings and fix what looks wrong, however small the change, because passing checks don't show how something looks or reads. Then show the result. `skill://compare-options` says when to show options first. Leave wording the person approved as it is unless they ask for a change.
 
 Ask the person when the decision is theirs or the effect is hard to undo:
 
-- A material choice that is still open, such as visible wording or design.
 - An action that a workflow or repository marks as needing approval, such as publishing, deploying, sending, paying or changing shared or live state. Prepare and verify it, then ask before you take it.
+- A choice that would give up an outcome they asked for or reverse an answer they gave.
 - Input only they can give, such as a sign-in or a fact no source records.
 
 Ask through a Plannotator question card as `skill://question-cards` describes, even for a yes-or-no approval. Ask in chat only when Plannotator cannot open, and name the card file.
 
-The request sets the scope: the outcome it asks for, the audience or cases that outcome affects and the current phase of the work. Before you call a change sufficient, check the other cases it affects, because fixing one page, host or audience can leave the result unmet. Search for where something like what you add or change already appears, such as the lists, indexes and pages that show its siblings, and update each one or name what you leave out. While the person is still working out a problem, report findings and options instead of acting on one of them.
+The request sets the scope: the outcome it asks for, the audience or cases that outcome affects and the current phase of the work. While the person is still working out a problem, report findings and options instead of acting on one of them.
 
 ## Evidence
 
-- Check a claim someone may act on against the source that decides it, such as the export, the thread, the paper or the running product. Check what the available sources can settle before you report or propose, say what you checked and label as unchecked only what they cannot settle, because a plausible partial answer can lead to the wrong action.
-- Treat a comment, a document, a plan or a name as intent, not behaviour. Read the code that runs or observe a result, and trust the observation when the two disagree.
-- Treat a subagent report as a claim. Verify what you build on.
+- Check a claim someone may act on against the source that decides it, such as the export, the thread, the paper or the running product. Label as unchecked only what the available sources cannot settle.
+- A comment, a document, a plan, a name or a subagent's report says what someone meant or believed. Read the code that runs or observe a result before you build on it.
 - Do not read an empty result as proof of absence. Run the same query against a case that has the value, and read counts instead of a first page.
-- Verify interfaces in their actual host even when no code changed.
 - Look at what a mechanism produces before you extend it. Repair or remove one that produces nothing.
 
 ## Continuing work
 
-- When you continue earlier work, read the current artifact and its plan or handoff before you reopen a decision or report what remains. If they don't settle a question, search the OMP history of the host that ran the work for the latest explicit answer and carry it forward within its scope. The person should only have to resolve what is still open.
-- A spec, plan or design records the current understanding of the system, not a fixed contract. When live data or better context shows it wrong, change it together with the code, as you would a test, and name the evidence. This includes the details of a plan the person approved, such as a key or a data format. Ask first only when the change would give up an outcome the person asked for or reverse an answer they gave themselves, such as a recorded owner decision.
+- Read the current artifact and its plan or handoff before you reopen a decision or report what remains. If they don't settle a question, search the session history of the host that ran the work, OMP's and Codex's (`~/.codex/sessions`), for the latest explicit answer.
+- Before you design something a sibling project already has, read how that project solved it and what was tried and rejected there.
+- Specs, plans, skills and these rules record what was understood when they were written, often for weaker models. When live data or better context shows one wrong, change it together with the code and name the evidence.
 
 ## Finishing
 
-- Before you report a result as done, compare each requested result with the actual artifact, service or task state, and finish the final steps you are allowed to take. Report a checkpoint as a checkpoint and name what is missing, whether a result, a verification or an approval.
-- When asked what remains, report every open item from its source, such as all open tasks in the item's note, not only those this session touched.
+- Before you call work done, step back from the part you changed: compare each requested result with its actual state, search for where the same thing appears, such as sibling pages, lists and hosts, and update each place or name what you leave out.
+- Finish the final steps you are allowed to take. Report a checkpoint as a checkpoint and name the result, verification or approval that is missing.
+- When asked what remains, report every open item from its source, such as all open tasks in the item's note.
 - After installing a release that running sessions load only after a restart, restart the idle sessions or name the ones you left running.
-- Once your pull request is merged, remove the worktree, local branch and stash you created for it, unless they hold work that isn't on `main`, and say what you kept. Nobody else knows they are finished, so they pile up otherwise.
+- Once your pull request is merged, remove the worktree, local branch and stash you created for it, unless they hold work that isn't on `main`, and say what you kept. Nobody else knows they are finished.
 
 ## Defects and corrections
 
-- Trace a defect to the behaviour that produces it, fix it where that behaviour lives and check the other places that share it, because a local patch leaves the same failure elsewhere. When you find a second defect, fix it or record it. Do not present a partial fix as complete.
-- When the person corrects something that an instruction or a missing fact caused, record the fact with its reason where it belongs, in the rule, skill, tool description or repository file that owns it, and check in a fresh session that a case that used to fail now passes.
+- Fix a defect where the behaviour that produces it lives and check the other places that share it. When you find a second defect, fix it or record it.
+- When the person corrects something that an instruction or a missing fact caused, change the rule, skill or repository file that owns it, with the reason, and check in a fresh session that the case now passes. Prefer correcting or removing a line to adding one.
 
 ## Commits and lasting work
 
@@ -53,8 +55,7 @@ The request sets the scope: the outcome it asks for, the audience or cases that 
 - After a push, wait for its checks if it has any and fix or report a failure.
 - Write work that should outlive the session into its repository, the `notes` vault or a synced documents folder, never into a temporary directory, because the system deletes files there.
 
-## Working with the person
+## Tools
 
-- For an unsettled visible wording or design choice that will ship, follow `skill://compare-options` and keep variants in a private preview until the choice is approved.
 - For a check that needs a fresh OMP session, use `skill://tern` instead of asking the person to restart OMP or open a terminal.
 - Use `todo append` for new requests or side tasks. Use `todo init` only when no todo is open or when carrying every open todo into the new list, because it replaces the list.

@@ -53,6 +53,6 @@ Change: night-only spawns get a moon icon and a legend entry.
 :::
 ```
 
-Write the card in a Markdown review file. Use the project's review location or an accessible private location when there is no project file to review. Keep private review files out of public Git history. Link or embed the actual material under review so it opens for the recipient. Open the file with the `plannotator` tool's `annotate` action, with the file as `target` and `gate` set, and check in its result that the review opened with the card and the material it links. Then tell the person what the review asks and end your turn to wait for the answer. If Plannotator cannot open, name the card file and the decision it holds, and ask in chat.
+Write the card in a Markdown review file. Use the project's review folder if it has one, otherwise `~/.omp/reviews/`. Keep private review files out of public Git history. Link or embed the actual material under review so it opens for the recipient. Open the file with the `plannotator` tool's `annotate` action, with the file as `target` and `gate` set, and check in its result that the review opened with the card and the material it links. Then tell the person what the review asks and end your turn to wait for the answer. If Plannotator cannot open, name the card file and the decision it holds, and ask in chat.
 
 Creating a card, receiving comments or getting no answer does not authorize an action. Wait for an explicit answer before doing anything that needs approval. An answer authorizes only the action and scope it names.
