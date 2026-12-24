@@ -34,7 +34,7 @@ The request sets the scope: the outcome it asks for, the audience or cases that 
 
 - Read the current artifact and its plan or handoff before you reopen a decision or report what remains. If they don't settle a question, search the session history of the host that ran the work, OMP's and Codex's (`~/.codex/sessions`), for the latest explicit answer.
 - Before you design something a sibling project already has, read how that project solved it and what was tried and rejected there.
-- Specs, plans, skills and these rules record what was understood when they were written, often for weaker models. When live data or better context shows one wrong, change it together with the code and name the evidence.
+- Specs, plans, skills and these rules record what was understood when they were written, often for weaker models. When live data or better context shows one wrong or outdated, even outside the current task, correct an obvious case where it stands, name the evidence and mention it in your report. Report a case that is not obvious or that another session is working on.
 
 ## Finishing
 
