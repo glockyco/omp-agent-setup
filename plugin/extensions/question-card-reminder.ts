@@ -1,16 +1,19 @@
 import type { ExtensionAPI, SessionMessage } from "@oh-my-pi/pi-coding-agent";
 
 const SKILL = "skill://question-cards";
-export const REMINDER = `Your last reply seems to ask the person for a decision in chat. If it does, ask through a Plannotator question card as ${SKILL} describes, then end the turn. If it waits for nothing, or the question already waits in an open card, end the turn without another explanation. Don't turn a decision you already made into a question. If Plannotator cannot open, say so and name the card file.`;
+export const REMINDER = `Your last reply seems to ask the person something in chat. Find the case that applies and act on it without explaining this check.
+- The reply waits for nothing, such as an optional offer or a request to report back later, or the question already waits in an open card: end the turn.
+- You asked whether to do something that needs no approval, such as a lookup, a reversible edit or the next step of their request: do it now.
+- The decision, approval or fact is theirs, as for publishing, pushing, deploying, sending or deleting: ask through a Plannotator question card as ${SKILL} describes, then end the turn. If Plannotator cannot open, say so and name the card file.`;
 export const ASK_REFUSAL = `Ask the person through a Plannotator question card as ${SKILL} describes, not through the ask tool. If Plannotator cannot open, ask in chat and name the card file.`;
 
 // A question put to the person names them or the agent, such as "Should I publish?" or "Which do you want?".
 const ADDRESSED =
 	/\b(?:(?:should|shall|may|can|could|do) I|(?:do|would|did|will|can|could|have|are|should) you|you (?:want|prefer|like|need))\b[^.!?\n]*\?/i;
-// A decision asked for without a question mark. Offers ("if you want, I can") and requests to report
-// back ("tell me when it's done") wait for no decision, so they are left out.
+// A decision asked for without a question mark. Offers ("tell me if you want a draft") and requests to
+// report back ("tell me what feels off") wait for no decision, so they are left out.
 const REQUEST =
-	/\b(?:(?:tell me|let me know) (?:which|whether|what|if you(?:['’]d| would| want| prefer))|please (?:also )?(?:confirm|decide|choose|pick|approve))\b/i;
+	/\b(?:(?:tell me|let me know) (?:which|whether|what (?:you|to)\b)|say go\b|please (?:also )?(?:confirm|decide|choose|pick|approve))\b/i;
 
 /**
  * Whether a reply waits for the person's decision: a question that addresses them, a question the

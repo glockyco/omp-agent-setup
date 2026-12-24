@@ -76,6 +76,12 @@ describe("question card reminder", () => {
 				reply("The change is ready. Please confirm the new name before I merge it."),
 			]),
 		).toEqual(reminded);
+		expect(
+			gate.stop([
+				user("Audit the plans."),
+				reply("Six plans are finished. Say go and I'll archive them."),
+			]),
+		).toEqual(reminded);
 	});
 
 	test("a closing question asks the person even when it names neither side", () => {
@@ -94,6 +100,8 @@ describe("question card reminder", () => {
 			"The table is done. If you want, I can also color the links.",
 			"The change is committed. Say if you'd rather keep the old name.",
 			"Install both apps, then tell me when they are ready and I'll pair them.",
+			"That was your Friday. Tell me if you want me to draft a booking.",
+			"The garden is ready. When you play, tell me what still feels empty.",
 			"The draft asks Mario:\n\n- Which project pays for the trip?\n\nIt is saved in Drafts.",
 			"When to reset is your call. The numbers above don't change until then.",
 		]) {
