@@ -28,9 +28,9 @@
     "@commitlint/config-conventional": "21.3.0",
     "@fission-ai/openspec": "2.4.1",
     "@types/bun": "1.4.5",
-    "knip": "6.56.2",
+    "knip": "6.57.0",
     "lefthook": "2.3.3",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "trustedDependencies": [
     "lefthook"
