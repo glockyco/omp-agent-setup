@@ -119,7 +119,7 @@ describe("release version signal", () => {
 		git(root, "commit", "-qam", "publish 0.3.0");
 
 		git(root, "switch", "-qc", "candidate", "released");
-		writeFileSync(join(root, PAYLOAD, "rules", "project-handoff.md"), "candidate\n");
+		writeFileSync(join(root, PAYLOAD, "skills", "notes", "SKILL.md"), "candidate\n");
 		await setVersion(root, "0.3.0");
 		git(root, "commit", "-qam", "propose 0.3.0");
 
