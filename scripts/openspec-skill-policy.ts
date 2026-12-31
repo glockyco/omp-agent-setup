@@ -50,7 +50,7 @@ const artifactTarget =
 
 const createContext = `Run \`openspec instructions create --json\` with the selected-root flags. Use the returned \`root.path\` and apply the optional \`context\` before making planning decisions. If the CLI does not support creation instructions, run \`openspec context --json\` with the same flags and obtain project context from the artifact instructions. If the lookup fails or returns no resolved \`root.path\`, report the diagnostic and stop before writing. Do not run \`openspec new change\` without a resolved root.`;
 
-const router = `Use a focused workflow directly when the request clearly matches one. Use this router for help, status, ambiguous requests or requests spanning several steps.
+const router = `Pick the workflow in the table below and read \`skill://<name>\` before you start. Its skill is not listed in the session.
 
 ## Help and status
 
@@ -126,6 +126,9 @@ export function transformSkillMarkdown(file: string, source: string): string {
 	};
 
 	const workflow = file.slice(0, -"/SKILL.md".length);
+	// The router names each workflow, so their descriptions need no place in every session.
+	if (Object.values(workflowSkills).some(name => file === `${name}/SKILL.md`))
+		content = content.replace(/^description: [^\n]+$/m, line => `${line}\nhide: true`);
 	if (file.endsWith("/SKILL.md") && workflow !== "openspec" && installedSkills.has(workflow)) {
 		replace(
 			/^\*\*Store selection:\*\*[\s\S]*?^In both branches, never create the root as a side effect: [^\n]+/m,
@@ -338,7 +341,7 @@ export function transformSkillMarkdown(file: string, source: string): string {
 		case "openspec/SKILL.md":
 			replace(
 				/^description: [^\n]+/m,
-				"description: Answer OpenSpec questions, check a change's status or next step, or route ambiguous or multi-step OpenSpec requests. Use for OpenSpec skill refresh requests, not for work that clearly matches a focused workflow.",
+				"description: Plan, revise, implement, sync, archive or explore an OpenSpec change, or check its status. Use for any OpenSpec work or question.",
 			);
 			replace(/^OpenSpec helps people[\s\S]*$/m, router);
 			break;

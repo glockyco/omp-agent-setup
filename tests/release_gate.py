@@ -658,7 +658,8 @@ def capability_findings(commands, tools, prompt, errors):
             findings.append(f"unexpected mail tool registered: {tool}")
     skills_block = prompt.split("<skills>", 1)[-1].split("</skills>", 1)[0]
     for skill in sorted((SOURCE_PAYLOAD / "skills").glob("*/SKILL.md")):
-        if f"- {skill.parent.name}:" not in skills_block:
+        hidden = "\nhide: true\n" in skill.read_text(encoding="utf-8").split("\n---\n", 1)[0] + "\n"
+        if not hidden and f"- {skill.parent.name}:" not in skills_block:
             findings.append(f"skill {skill.parent.name} not discovered")
     prompt_lines = set(prompt.splitlines())
     for rule in sorted((SOURCE_PAYLOAD / "rules").glob("*.md")):

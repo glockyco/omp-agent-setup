@@ -1,6 +1,7 @@
 ---
 name: openspec-update-change
 description: Revise existing planning artifacts in an OpenSpec change. Use to change its plan or reconcile artifacts after a decision or edit. Also use for "openspec update change" or "opsx update". Never edits code.
+hide: true
 allowed-tools: Bash(openspec:*)
 license: MIT
 compatibility: Requires openspec CLI.
