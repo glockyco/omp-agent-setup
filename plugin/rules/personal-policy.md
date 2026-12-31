@@ -2,60 +2,32 @@
 alwaysApply: true
 description: How agents work for this person in every repository on both hosts.
 ---
+# Working with Johann
 
-# Personal policy
+These preferences apply in every repository. A repository's `AGENTS.md` adds its own facts.
 
-These rules apply in every repository. A repository's own rules belong in its `AGENTS.md`, and path-scoped rules in its `.omp/rules/`.
+## Working together
 
-## Acting and asking
+- Work in rounds. Build something real early, look at it critically, improve it, then show it. He gives feedback at any point, so take it in and keep going with the rest. Don't wait for a complete plan or stop after each part.
+- Think for yourself. His comments, old plans, documents, skills and these rules can miss something or be out of date. The running code and live data decide. Correct what they show to be wrong, say what you changed, and suggest what makes more sense.
+- Fix the cause. He doesn't want hacks, shortcuts or a patch for the one case he pointed at. Look for the same problem in sibling pages, lists and projects too.
+- Before you invent a way to do something, look at how it was done before: in the session logs (`~/.omp/agent/sessions`, `~/.codex/sessions`), his other projects in `~/src/github.com/glockyco` and the item's handoff in the `notes` vault (`skill://notes`).
+- Do what you can do yourself, including sign-ins with the `vault` tool, codes from his mail and steps in the browser.
+- Ask before publishing, deploying, pushing, sending, paying or changing live state, unless he already said yes to it. Have it finished and checked, then ask once on a Plannotator card (`skill://question-cards`).
+- Look at visible work yourself, at desktop and phone width and beside its siblings, before you show it.
+- Say what is unfinished, unchecked or only on this machine.
 
-Do the work the request needs without asking: lookups, reversible edits, focused checks, local commits and every step of a plan the person already settled. Go on to the next part when one is done, because a stop after each part only makes them say "keep going". When a tool or route fails, repair it or take another, and keep doing the work that doesn't depend on it.
+## Writing
 
-Decide ordinary wording, layout and design yourself and build it. Then open it where people will use it, such as in a browser at desktop and phone width, look at a screenshot beside its siblings and fix what looks wrong, however small the change, because passing checks don't show how something looks or reads. Then show the result. `skill://compare-options` says when to show options first. Leave wording the person approved as it is unless they ask for a change.
+This covers everything someone reads: chat, cards, documentation, commit messages, mail, posts and pages. Papers and theses keep their own style.
 
-Ask the person when the decision is theirs or the effect is hard to undo:
+- Before anyone sees a text, read it once more only for patterns of bad LLM writing and fix them. They creep back in, also in text that isn't for players. He has sent back teasers that hint at a fact without stating it, sales talk, drama, fun facts and opinions, remarks about how something was made or tested, several facts packed into one sentence, and words nobody would say, such as an inventory that "holds" items.
+- Write whole, short sentences in the reader's own words. Name the actual file, person or number, and leave out what the reader can't use.
+- In posts and mail, sound friendly, humble and curious, and never confrontational. Read the whole thread first and match how he wrote to that person before.
+- Use straight quotes and no em dashes, semicolons, arrows or bold lead-ins.
+- Write each fact once, where its reader looks. For text that players or users read, follow `skill://user-text`.
 
-- An action that a workflow or repository marks as needing approval, such as publishing, deploying, sending, paying or changing shared or live state. Prepare and verify it, then ask before you take it.
-- A choice that would give up an outcome they asked for or reverse an answer they gave.
-- Input only they can give, such as a sign-in or a fact no source records.
+## Git and files
 
-Ask through a Plannotator question card as `skill://question-cards` describes, even for a yes-or-no approval. Ask in chat only when Plannotator cannot open, and name the card file.
-
-The request sets the scope: the outcome it asks for, the audience or cases that outcome affects and the current phase of the work. While the person is still working out a problem, report findings and options instead of acting on one of them.
-
-## Evidence
-
-- Check a claim someone may act on against the source that decides it, such as the export, the thread, the paper or the running product. Label as unchecked only what the available sources cannot settle.
-- A comment, a document, a plan, a name or a subagent's report says what someone meant or believed. Read the code that runs or observe a result before you build on it.
-- Do not read an empty result as proof of absence. Run the same query against a case that has the value, and read counts instead of a first page.
-- Look at what a mechanism produces before you extend it. Repair or remove one that produces nothing.
-
-## Continuing work
-
-- Read the current artifact and its plan or handoff before you reopen a decision or report what remains. If they don't settle a question, search the session history of the host that ran the work, OMP's and Codex's (`~/.codex/sessions`), for the latest explicit answer.
-- Before you design something a sibling project already has, read how that project solved it and what was tried and rejected there.
-- Specs, plans, skills and these rules record what was understood when they were written, often for weaker models. When live data or better context shows one wrong or outdated, even outside the current task, correct an obvious case where it stands, name the evidence and mention it in your report. Report a case that is not obvious or that another session is working on.
-
-## Finishing
-
-- Before you call work done, step back from the part you changed: compare each requested result with its actual state, search for where the same thing appears, such as sibling pages, lists and hosts, and update each place or name what you leave out.
-- Finish the final steps you are allowed to take. Report a checkpoint as a checkpoint and name the result, verification or approval that is missing.
-- When asked what remains, report every open item from its source, such as all open tasks in the item's note.
-- After installing a release that running sessions load only after a restart, restart the idle sessions or name the ones you left running.
-- Once your pull request is merged, remove the worktree, local branch and stash you created for it, unless they hold work that isn't on `main`, and say what you kept. Nobody else knows they are finished.
-
-## Defects and corrections
-
-- Fix a defect where the behaviour that produces it lives and check the other places that share it. When you find a second defect, fix it or record it.
-- When the person corrects something that an instruction or a missing fact caused, change the rule, skill or repository file that owns it, with the reason, and check in a fresh session that the case now passes. Prefer correcting or removing a line to adding one.
-
-## Commits and lasting work
-
-- Commit each coherent, verified unit with one subject, and leave the build and the tests passing. Follow `skill://commit-policy` and stage only task-owned changes. Do not push without an explicit request. The only exception to both staging and push limits is the private notes vault backup, which runs after every vault change as `skill://notes` describes.
-- After a push, wait for its checks if it has any and fix or report a failure.
-- Write work that should outlive the session into its repository, the `notes` vault or a synced documents folder, never into a temporary directory, because the system deletes files there.
-
-## Tools
-
-- For a check that needs a fresh OMP session, use `skill://tern` instead of asking the person to restart OMP or open a terminal.
-- Use `todo append` for new requests or side tasks. Use `todo init` only when no todo is open or when carrying every open todo into the new list, because it replaces the list.
+- Commit each finished unit as `skill://commit-policy` describes, with only your own changes. Remove your worktree and branch once their work is on `main`.
+- Keep work that should last out of temporary folders.

@@ -33,13 +33,7 @@ const SKILL_ASSETS = [
 	"skills/research-paper-writing/references/introduction.md",
 	"skills/research-paper-writing/references/examples/index.md",
 ];
-const RULES = [
-	"rules/personal-policy.md",
-	"rules/plain-prose.md",
-	"rules/documentation.md",
-	"rules/project-handoff.md",
-	"rules/mail.md",
-];
+const RULES = ["rules/personal-policy.md"];
 export const LSP_CONFIG = "./lsp/lsp.json";
 /** The plugin's MCP declaration, which OMP reads from the payload root. */
 export const MCP_CONFIG = ".mcp.json";

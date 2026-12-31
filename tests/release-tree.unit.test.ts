@@ -157,21 +157,6 @@ describe("release tree", () => {
 			/rule missing: rules\/personal-policy\.md/,
 		],
 		[
-			"missing plain-prose rule",
-			(root: string) => rmSync(join(root, PAYLOAD, "rules", "plain-prose.md")),
-			/rule missing: rules\/plain-prose\.md/,
-		],
-		[
-			"missing documentation rule",
-			(root: string) => rmSync(join(root, PAYLOAD, "rules", "documentation.md")),
-			/rule missing: rules\/documentation\.md/,
-		],
-		[
-			"missing project handoff rule",
-			(root: string) => rmSync(join(root, PAYLOAD, "rules", "project-handoff.md")),
-			/rule missing: rules\/project-handoff\.md/,
-		],
-		[
 			"missing declared mail launcher",
 			(root: string) => rmSync(join(root, PAYLOAD, "mail", "server.py")),
 			/MCP server file missing: mail\/server\.py/,
