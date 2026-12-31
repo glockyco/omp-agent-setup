@@ -1,6 +1,7 @@
 ---
 name: openspec-apply-change
 description: Implement tasks in a named or active OpenSpec change. Use when the user asks to start or resume implementing it, or says "openspec apply", "opsx apply" or "openspec implement".
+hide: true
 allowed-tools: Bash(openspec:*)
 license: MIT
 compatibility: Requires openspec CLI.

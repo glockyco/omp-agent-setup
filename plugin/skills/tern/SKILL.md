@@ -1,6 +1,6 @@
 ---
 name: tern
-description: Check or use the Mac, Korolev or the personal Windows desktop, including their desktop sessions and any configured browser relay. Hand off a sign-in or CAPTCHA, or create, observe or close a Tern session, such as a fresh OMP session for a check. Also for commands that need a host's desktop session, such as `gh`, Git over HTTPS or a plugin upgrade on the Mac, or `glab` on Korolev.
+description: Use the Mac, Korolev or the personal Windows desktop from another host, hand off a sign-in or CAPTCHA, or start a Tern session, such as a fresh OMP session for a check. Also for commands that need a host's desktop session, such as `gh` or `glab`.
 ---
 
 # Tern

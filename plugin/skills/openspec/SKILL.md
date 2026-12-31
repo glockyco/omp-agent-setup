@@ -1,6 +1,6 @@
 ---
 name: openspec
-description: Answer OpenSpec questions, check a change's status or next step, or route ambiguous or multi-step OpenSpec requests. Use for OpenSpec skill refresh requests, not for work that clearly matches a focused workflow.
+description: Plan, revise, implement, sync, archive or explore an OpenSpec change, or check its status. Use for any OpenSpec work or question.
 allowed-tools: Bash(openspec:*)
 license: MIT
 compatibility: Requires openspec CLI.
@@ -10,7 +10,7 @@ metadata:
   references: "0d38a532e6f8"
 ---
 
-Use a focused workflow directly when the request clearly matches one. Use this router for help, status, ambiguous requests or requests spanning several steps.
+Pick the workflow in the table below and read `skill://<name>` before you start. Its skill is not listed in the session.
 
 ## Help and status
 
