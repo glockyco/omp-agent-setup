@@ -27,6 +27,17 @@ function git(cwd: string, ...args: string[]): string {
 	return result.stdout.toString();
 }
 
+/** Runs real Git as the extension's runner does. Bun reports no exit code for a process that a signal ended. */
+const runGit: CommandRunner = async (args, cwd) => {
+	const { exitCode, signalCode, stdout, stderr } = Bun.spawnSync(["git", ...args], {
+		cwd,
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	if (exitCode === null) throw new Error(`git ${args[0]} was ended by ${signalCode}`);
+	return { exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
+};
+
 function disposableRepository(): string {
 	const root = mkdtempSync(join(tmpdir(), "personal commit test "));
 	temporaryRepositories.push(root);
@@ -52,12 +63,7 @@ describe("Git transport", () => {
 		const calls: string[][] = [];
 		const runner: CommandRunner = async (args, cwd) => {
 			calls.push(args);
-			const child = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
-			return {
-				exitCode: child.exitCode,
-				stdout: child.stdout.toString(),
-				stderr: child.stderr.toString(),
-			};
+			return runGit(args, cwd);
 		};
 		try {
 			Object.assign(process.env, { TEMP: messageTemp, TMP: messageTemp, TMPDIR: messageTemp });
@@ -134,12 +140,7 @@ describe("Git transport", () => {
 			const calls: string[][] = [];
 			const runner: CommandRunner = async (args, cwd) => {
 				calls.push(args);
-				const child = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
-				return {
-					exitCode: child.exitCode,
-					stdout: child.stdout.toString(),
-					stderr: child.stderr.toString(),
-				};
+				return runGit(args, cwd);
 			};
 			try {
 				Object.assign(process.env, { TEMP: messageTemp, TMP: messageTemp, TMPDIR: messageTemp });
